@@ -1,4 +1,4 @@
-GoWRAudioFix v2.0 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
+GoWRAudioFix v2.2 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
 ================================================================================
 
 What This Mod Fixes
@@ -9,21 +9,24 @@ What This Mod Fixes
    mod patches that threshold check in memory so all 20 real 3D dynamic Atmos
    objects remain active alongside the 7.1.4 static bed.
 2. Balanced Loudness Across Both Audio Streams (Zero Clipping):
-   Lifts GoWR's quiet 7.1.4 + dynamic-object spatial mix (+9 dB) together with
-   its 2D/player-attached WASAPI stream (+7 dB: music, UI, Kratos's close blade
-   hits & combat cues), protected by a smooth master bus headroom limiter.
+   Lifts GoWR's quiet 7.1.4 spatial bed (+6.0 dB) and 3D dynamic objects (+7.5 dB)
+   alongside the 2D WASAPI stream (+1.5 dB: music, UI, Kratos cues) without
+   overloading L/R satellites, protected by a smooth master bus headroom limiter.
 3. Active Subwoofer (LFE) Bass:
    GoWR leaves the spatial LFE channel silent (0.000). This mod smoothly extracts
    sub-80 Hz bass (12 dB/oct LPF) into LFE.
-4. Wwise "VO" Dialogue Bus Fix (DialogueBusMode=Center) & Companion Leveler:
-   When in-game "Center Pan Dialogue" is OFF, GoWR sets Wwise's "VO" bus to
-   "Same as Parent" (7.1.4 + System Audio Objects), which buries companion
-   voices (Atreus, Mimir, Freya) and causes the sled/boat rear-speaker bug.
-   `DialogueBusMode=Center` (default) locks Wwise's `"VO"` bus to `1.0 (FC)`
-   at both WwiseInit and ApplyCenterPanDialogue so all dialogue stays anchored
-   in Center with zero rear-speaker bleed — while enemies, combat, music,
-   ambience, and overhead Atmos heights remain 100% 3D! Paired with
-   `CenterToLR=0.0` (clean L/R satellite balance) and `CenterDialogueLevelerDb=4.0`.
+4. Natural 3D Companion Dialogue & Anti-Muffle Listener Fix:
+   - `CameraPanningListener=1` locks Wwise's `listenerPanningPos` to the Camera
+     so companions in front of the camera on the sled/boat play from the front
+     while companions behind you on foot still play naturally from behind.
+   - `KratosObstructionListener=1` anchors Wwise's `listenerObstructionPos` to
+     Kratos's head (instead of the behind-the-shoulder camera) so Kratos's body
+     and close camera-angle geometry stop triggering Wwise's Obstruction LPF and
+     muffling nearby companion dialogue, while real walls/doors still obstruct.
+   - `DialogueCenterGainDb=3.5` + `CenterDialogueLevelerDb=6.0` lifts quiet
+     companion lines cleanly in Center without touching L/R satellites
+     (`CenterToLR=0.0`). Set `DialogueBusMode=Center` if you prefer locking all
+     dialogue strictly to Center.
 5. Overhead Presence & Smooth Panning:
    Applies a perceptual elevation lift curve, smooth spherical camera-turn
    panning, and a 1.0 m minimum object radius to prevent close over-the-shoulder
