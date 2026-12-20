@@ -1,4 +1,4 @@
-GoWRAudioFix v1.8 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
+GoWRAudioFix v1.9 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
 ================================================================================
 
 What This Mod Fixes
@@ -15,15 +15,17 @@ What This Mod Fixes
 3. Active Subwoofer (LFE) Bass:
    GoWR leaves the spatial LFE channel silent (0.000). This mod smoothly extracts
    sub-80 Hz bass (12 dB/oct LPF) into LFE.
-4. Clean Discrete Center, FrontToCenter Steering & Companion Dialogue Leveler:
-   Anchors dialogue firmly in the discrete Front Center channel (`CenterToLR=0.0`
-   by default so L/R satellites are never overloaded), uses correlated Spatial-Bed
-   `FrontToCenter=0.55` steering + close front dynamic object anchoring so front
-   companion voices pull out of L/R satellites and into Center even when in-game
-   "Center Pan Dialogue" is OFF (without touching 2D WASAPI music or hard-panned
-   L/R effects), and applies a smooth upward dialogue leveler
-   (`CenterDialogueLevelerDb=6.0`) on FC to lift quiet companion lines without
-   boosting silence/ambience or clipping loud Kratos lines.
+4. Wwise "VO" Dialogue Bus Fix (DialogueBusMode=Front3) & Companion Leveler:
+   When in-game "Center Pan Dialogue" is OFF, GoWR sets Wwise's "VO" bus to
+   "Same as Parent" (7.1.4 + System Audio Objects), promoting companion voices
+   (Atreus, Mimir on Kratos's hip, Freya) into zero-spread Dynamic Atmos Objects
+   or quiet rear channels. `DialogueBusMode=Front3` calls Wwise's
+   `AK::SoundEngine::SetBusConfig("VO", 3.0 FL|FC|FR)` so ONLY the dialogue bus
+   stays cleanly anchored across Front Left / Center / Right (preserving natural
+   L/C/R companion panning while stopping Mimir/Atreus from vanishing behind you)
+   while enemies, combat, ambience, and overhead Atmos heights remain 100% 3D!
+   Paired with `CenterToLR=0.0`, gentle `FrontToCenter=0.25`, and a smooth upward
+   `CenterDialogueLevelerDb=6.0` on FC.
 5. Overhead Presence & Smooth Panning:
    Applies a perceptual elevation lift curve, smooth spherical camera-turn
    panning, and a 1.0 m minimum object radius to prevent close over-the-shoulder

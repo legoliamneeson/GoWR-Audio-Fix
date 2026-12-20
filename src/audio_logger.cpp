@@ -32,6 +32,7 @@ wchar_t g_logPath[MAX_PATH]{};
 wchar_t g_iniPath[MAX_PATH]{};
 ULONGLONG g_startTick = 0;
 enum class OutputMode { Auto = 0, HomeTheater = 1, Headphones = 2 };
+enum class DialogueBusMode { Game = 0, Front3 = 1, Center = 2 };
 
 struct AudioProfile {
     bool  elevationLift;
@@ -51,7 +52,12 @@ struct AudioProfile {
 };
 
 OutputMode g_outputMode = OutputMode::Auto;
+DialogueBusMode g_dialogueBusMode = DialogueBusMode::Front3;
 bool g_activeHeadphones = false;
+using Fn_AkSetBusConfig = int32_t (__fastcall*)(const char* busName, uint32_t channelConfig);
+Fn_AkSetBusConfig g_akSetBusConfig = nullptr;
+ULONGLONG g_voBusNextApplyMs = 0;
+int g_voBusApplyCount = 0;
 AudioProfile g_htProfile{};
 AudioProfile g_hpProfile{};
 
@@ -91,6 +97,26 @@ const char* OutputModeName(OutputMode m)
     case OutputMode::Headphones:  return "Headphones";
     default:                      return "Auto";
     }
+}
+
+const char* DialogueBusModeName(DialogueBusMode m)
+{
+    switch (m) {
+    case DialogueBusMode::Front3: return "Front3 (3.0 FL|FC|FR)";
+    case DialogueBusMode::Center: return "Center (1.0 FC)";
+    default:                      return "Game";
+    }
+}
+
+DialogueBusMode ParseDialogueBusMode(const wchar_t* sec, const wchar_t* key)
+{
+    wchar_t buf[64]{};
+    GetPrivateProfileStringW(sec, key, L"Front3", buf, 64, g_iniPath);
+    if (_wcsicmp(buf, L"Game") == 0 || _wcsicmp(buf, L"Off") == 0 || _wcsicmp(buf, L"0") == 0)
+        return DialogueBusMode::Game;
+    if (_wcsicmp(buf, L"Center") == 0 || _wcsicmp(buf, L"Mono") == 0 || _wcsicmp(buf, L"1.0") == 0 || _wcsicmp(buf, L"2") == 0)
+        return DialogueBusMode::Center;
+    return DialogueBusMode::Front3;
 }
 
 OutputMode ParseOutputMode(const wchar_t* sec, const wchar_t* key)
@@ -153,6 +179,7 @@ void LogInitPath(HMODULE self)
     _snwprintf_s(g_iniPath, _TRUNCATE, L"%sGoWRAudioFix.ini", dir);
 
     g_outputMode        = ParseOutputMode(L"Audio", L"OutputMode");
+    g_dialogueBusMode   = ParseDialogueBusMode(L"Audio", L"DialogueBusMode");
     g_fixHomeTheaterDyn = GetPrivateProfileIntW(L"Audio", L"FixHomeTheaterDynamicObjects", 1, g_iniPath) != 0;
 
     // Home Theater profile ([Audio] section)
@@ -167,7 +194,7 @@ void LogInitPath(HMODULE self)
     g_htProfile.wasapiGainDb  = IniFloat(L"Audio", L"WasapiStereoGainDb",     1.5f, -24.0f, 12.0f);
     g_htProfile.lfeExtract    = IniFloat(L"Audio", L"LfeBassExtract",         0.65f,  0.0f,  2.0f);
     g_htProfile.centerToLR    = IniFloat(L"Audio", L"CenterToLR",             0.0f,   0.0f,  1.0f);
-    g_htProfile.frontToCenter = IniFloat(L"Audio", L"FrontToCenter",          0.55f,  0.0f,  0.85f);
+    g_htProfile.frontToCenter = IniFloat(L"Audio", L"FrontToCenter",          0.25f,  0.0f,  0.85f);
     g_htProfile.minObjRadius  = IniFloat(L"Audio", L"MinObjectRadius",        1.0f,   0.0f,  5.0f);
     g_htProfile.smoothTauSec  = 0.075f;
 
@@ -1158,6 +1185,15 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
     if (dynClippedThisQuantum) g_win.dynClipQuanta++;
 
     ULONGLONG now = GetTickCount64();
+    if (g_akSetBusConfig && g_dialogueBusMode != DialogueBusMode::Game &&
+        g_voBusApplyCount < 3 && now >= g_voBusNextApplyMs) {
+        uint32_t cfg = (g_dialogueBusMode == DialogueBusMode::Center) ? 0x00004101u : 0x00007103u;
+        int32_t akRes = g_akSetBusConfig("VO", cfg);
+        g_voBusApplyCount++;
+        g_voBusNextApplyMs = now + 3000ULL;
+        LogLine("[Wwise] SetBusConfig(\"VO\", 0x%08X [%s]) -> AKRESULT=%d (pass %d)",
+                cfg, DialogueBusModeName(g_dialogueBusMode), akRes, g_voBusApplyCount);
+    }
     if (g_win.lastFlushMs == 0) g_win.lastFlushMs = now;
     if (now - g_win.lastFlushMs >= 2000ULL) {
         FlushTelemetryLocked("2s");
@@ -1663,6 +1699,53 @@ bool PatchIatImport(HMODULE mod, const char* dllName, const char* fnName, void* 
     return false;
 }
 
+bool ResolveAkSetBusConfig(HMODULE mod)
+{
+    auto* base = reinterpret_cast<BYTE*>(mod);
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
+
+    // Inside ApplyCenterPanDialogue: builds AkChannelConfig(1, AK_SPEAKER_FRONT_CENTER)=0x4101,
+    // loads "VO" into RCX, and tail-jumps to AK::SoundEngine::SetBusConfig(const char*, AkChannelConfig).
+    static constexpr BYTE kSig[] = {
+        0xB9, 0x04, 0x00, 0x00, 0x00,       // mov ecx, 4
+        0xFE, 0xC2,                         // inc dl
+        0x8D, 0x41, 0xFF,                   // lea eax, [rcx-1]
+        0x23, 0xC8,                         // and ecx, eax
+        0x75, 0xF7,                         // jne -9
+        0x0F, 0xB6, 0xD2,                   // movzx edx, dl
+        0x81, 0xCA, 0x00, 0x41, 0x00, 0x00  // or edx, 0x4100
+    };
+
+    auto* sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD s = 0; s < nt->FileHeader.NumberOfSections; ++s, ++sec) {
+        if (!(sec->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        BYTE* start = base + sec->VirtualAddress;
+        size_t len = sec->Misc.VirtualSize;
+        if (len < sizeof(kSig) + 12) continue;
+        for (size_t i = 0; i + sizeof(kSig) + 12 <= len; ++i) {
+            if (memcmp(start + i, kSig, sizeof(kSig)) != 0) continue;
+            BYTE* after = start + i + sizeof(kSig);
+            // Expect: 48 8D 0D <disp32> (lea rcx, ["VO"]) followed by E9 <disp32> (jmp SetBusConfig)
+            if (after[0] != 0x48 || after[1] != 0x8D || after[2] != 0x0D || after[7] != 0xE9) continue;
+            int32_t strDisp = 0, jmpDisp = 0;
+            memcpy(&strDisp, after + 3, 4);
+            memcpy(&jmpDisp, after + 8, 4);
+            const char* busStr = reinterpret_cast<const char*>(after + 7 + strDisp);
+            if (busStr[0] != 'V' || busStr[1] != 'O' || busStr[2] != '\0') continue;
+            BYTE* target = after + 12 + jmpDisp;
+            g_akSetBusConfig = reinterpret_cast<Fn_AkSetBusConfig>(target);
+            LogLine("[Wwise] Resolved AK::SoundEngine::SetBusConfig at RVA 0x%llX (bus=\"VO\")",
+                    static_cast<unsigned long long>(target - base));
+            return true;
+        }
+    }
+    LogLine("[Wwise] AK::SoundEngine::SetBusConfig signature not found; DialogueBusMode will be skipped.");
+    return false;
+}
+
 bool PatchHomeTheaterDynamicObjects(HMODULE mod)
 {
     auto* base = reinterpret_cast<BYTE*>(mod);
@@ -1742,15 +1825,21 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v1.8 attached to %s ===", exeUtf8);
-    LogLine("[Config] OutputMode=%s Active=%s FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f MinRadius=%.2f",
+    LogLine("=== GoWR Audio Fix & Logger v1.9 attached to %s ===", exeUtf8);
+    LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
+            DialogueBusModeName(g_dialogueBusMode),
             g_fixHomeTheaterDyn ? 1 : 0, g_elevationLift ? 1 : 0, g_smoothTurns ? 1 : 0, g_softLimiter ? 1 : 0,
-            g_bedGainDb, g_fcGainDb, g_dynGainDb, g_heightGainDb, g_wasapiGainDb, g_lfeExtract, g_centerToLR, g_minObjRadius);
+            g_bedGainDb, g_fcGainDb, g_dynGainDb, g_heightGainDb, g_wasapiGainDb, g_lfeExtract, g_centerToLR, g_frontToCenter, g_minObjRadius);
 
     HMODULE mainMod = GetModuleHandleW(nullptr);
-    if (g_fixHomeTheaterDyn && _wcsicmp(exeName, L"GoWR.exe") == 0) {
-        PatchHomeTheaterDynamicObjects(mainMod);
+    if (_wcsicmp(exeName, L"GoWR.exe") == 0) {
+        if (g_fixHomeTheaterDyn) {
+            PatchHomeTheaterDynamicObjects(mainMod);
+        }
+        if (g_dialogueBusMode != DialogueBusMode::Game) {
+            ResolveAkSetBusConfig(mainMod);
+        }
     }
     bool hooked = PatchIatImport(mainMod, "ole32.dll", "CoCreateInstance",
                                  reinterpret_cast<void*>(Hook_CoCreateInstance),
