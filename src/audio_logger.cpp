@@ -1186,13 +1186,12 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
 
     ULONGLONG now = GetTickCount64();
     if (g_akSetBusConfig && g_dialogueBusMode != DialogueBusMode::Game &&
-        g_voBusApplyCount < 3 && now >= g_voBusNextApplyMs) {
+        g_voBusApplyCount < 1 && now >= g_voBusNextApplyMs) {
         uint32_t cfg = (g_dialogueBusMode == DialogueBusMode::Center) ? 0x00004101u : 0x00007103u;
         int32_t akRes = g_akSetBusConfig("VO", cfg);
         g_voBusApplyCount++;
-        g_voBusNextApplyMs = now + 3000ULL;
-        LogLine("[Wwise] SetBusConfig(\"VO\", 0x%08X [%s]) -> AKRESULT=%d (pass %d)",
-                cfg, DialogueBusModeName(g_dialogueBusMode), akRes, g_voBusApplyCount);
+        LogLine("[Wwise] Initial SetBusConfig(\"VO\", 0x%08X [%s]) -> AKRESULT=%d",
+                cfg, DialogueBusModeName(g_dialogueBusMode), akRes);
     }
     if (g_win.lastFlushMs == 0) g_win.lastFlushMs = now;
     if (now - g_win.lastFlushMs >= 2000ULL) {
@@ -1739,6 +1738,24 @@ bool ResolveAkSetBusConfig(HMODULE mod)
             g_akSetBusConfig = reinterpret_cast<Fn_AkSetBusConfig>(target);
             LogLine("[Wwise] Resolved AK::SoundEngine::SetBusConfig at RVA 0x%llX (bus=\"VO\")",
                     static_cast<unsigned long long>(target - base));
+            // Also patch ApplyCenterPanDialogue's "xor edx,edx; test cl,cl; je +0x17" (6 bytes before kSig)
+            // so loading a save or changing menus with Center Pan Dialogue OFF can never reset "VO" back to 0!
+            if (i >= 6) {
+                BYTE* p = start + i - 6;
+                if (p[0] == 0x33 && p[1] == 0xD2 && p[2] == 0x84 && p[3] == 0xC9 && p[4] == 0x74 && p[5] == 0x17) {
+                    uint32_t cfg = (g_dialogueBusMode == DialogueBusMode::Center) ? 0x00004101u : 0x00007103u;
+                    BYTE patch[7] = { 0xBA, 0, 0, 0, 0, 0xEB, 0x16 }; // mov edx, cfg; jmp +0x16 (-> lea rcx, ["VO"])
+                    memcpy(patch + 1, &cfg, 4);
+                    DWORD oldProt = 0;
+                    if (VirtualProtect(p, sizeof(patch), PAGE_EXECUTE_READWRITE, &oldProt)) {
+                        memcpy(p, patch, sizeof(patch));
+                        VirtualProtect(p, sizeof(patch), oldProt, &oldProt);
+                        FlushInstructionCache(GetCurrentProcess(), p, sizeof(patch));
+                        LogLine("[Wwise] Patched ApplyCenterPanDialogue at RVA 0x%llX -> locked VO bus to 0x%08X (%s)",
+                                static_cast<unsigned long long>(p - base), cfg, DialogueBusModeName(g_dialogueBusMode));
+                    }
+                }
+            }
             return true;
         }
     }
@@ -1825,7 +1842,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v1.9 attached to %s ===", exeUtf8);
+    LogLine("=== GoWR Audio Fix & Logger v1.9.1 attached to %s ===", exeUtf8);
     LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             DialogueBusModeName(g_dialogueBusMode),
