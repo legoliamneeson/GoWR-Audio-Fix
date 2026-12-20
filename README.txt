@@ -1,4 +1,4 @@
-GoWRAudioFix v1.6 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
+GoWRAudioFix v1.7 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
 ================================================================================
 
 What This Mod Fixes
@@ -15,10 +15,13 @@ What This Mod Fixes
 3. Active Subwoofer (LFE) Bass:
    GoWR leaves the spatial LFE channel silent (0.000). This mod smoothly extracts
    sub-80 Hz bass (12 dB/oct LPF) into LFE.
-4. Front-of-Camera Dialogue & Combat Reinforcement (CenterToLR):
-   Bleeds Front Center (Static FC + front-center dynamic objects) into FL/FR so
-   dialogue and front hits stay audible on LG TV / soundbar / Dolby MAT setups
-   where discrete FC is attenuated.
+4. Clean Discrete Center & Companion Dialogue Leveler:
+   Anchors dialogue firmly in the discrete Front Center channel (`CenterToLR=0.0`
+   by default so L/R satellites are never overloaded) and adds a smooth upward
+   dialogue leveler (`CenterDialogueLevelerDb=6.0`) on FC that lifts quiet
+   companion dialogue (Atreus, Mimir, Freya) without boosting silence/ambience
+   or clipping loud Kratos lines. (Also recommend enabling "Center Pan Dialogue"
+   in-game.)
 5. Overhead Presence & Smooth Panning:
    Applies a perceptual elevation lift curve, smooth spherical camera-turn
    panning, and a 1.0 m minimum object radius to prevent close over-the-shoulder
