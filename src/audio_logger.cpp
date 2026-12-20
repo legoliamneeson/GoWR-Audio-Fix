@@ -52,7 +52,8 @@ struct AudioProfile {
 };
 
 OutputMode g_outputMode = OutputMode::Auto;
-DialogueBusMode g_dialogueBusMode = DialogueBusMode::Center;
+DialogueBusMode g_dialogueBusMode = DialogueBusMode::Game;
+bool g_cameraPanningListener = true;
 bool g_activeHeadphones = false;
 using Fn_AkSetBusConfig = int32_t (__fastcall*)(const char* busName, uint32_t channelConfig);
 Fn_AkSetBusConfig g_akSetBusConfig = nullptr;
@@ -109,12 +110,12 @@ const char* DialogueBusModeName(DialogueBusMode m)
 DialogueBusMode ParseDialogueBusMode(const wchar_t* sec, const wchar_t* key)
 {
     wchar_t buf[64]{};
-    GetPrivateProfileStringW(sec, key, L"Center", buf, 64, g_iniPath);
-    if (_wcsicmp(buf, L"Game") == 0 || _wcsicmp(buf, L"Off") == 0 || _wcsicmp(buf, L"0") == 0)
-        return DialogueBusMode::Game;
+    GetPrivateProfileStringW(sec, key, L"Game", buf, 64, g_iniPath);
+    if (_wcsicmp(buf, L"Center") == 0 || _wcsicmp(buf, L"Mono") == 0 || _wcsicmp(buf, L"1.0") == 0 || _wcsicmp(buf, L"2") == 0)
+        return DialogueBusMode::Center;
     if (_wcsicmp(buf, L"Front3") == 0 || _wcsicmp(buf, L"3.0") == 0 || _wcsicmp(buf, L"1") == 0)
         return DialogueBusMode::Front3;
-    return DialogueBusMode::Center;
+    return DialogueBusMode::Game;
 }
 
 OutputMode ParseOutputMode(const wchar_t* sec, const wchar_t* key)
@@ -176,9 +177,10 @@ void LogInitPath(HMODULE self)
     _snwprintf_s(g_logPath, _TRUNCATE, L"%sGoWRAudioLog.log", dir);
     _snwprintf_s(g_iniPath, _TRUNCATE, L"%sGoWRAudioFix.ini", dir);
 
-    g_outputMode        = ParseOutputMode(L"Audio", L"OutputMode");
-    g_dialogueBusMode   = ParseDialogueBusMode(L"Audio", L"DialogueBusMode");
-    g_fixHomeTheaterDyn = GetPrivateProfileIntW(L"Audio", L"FixHomeTheaterDynamicObjects", 1, g_iniPath) != 0;
+    g_outputMode            = ParseOutputMode(L"Audio", L"OutputMode");
+    g_dialogueBusMode       = ParseDialogueBusMode(L"Audio", L"DialogueBusMode");
+    g_cameraPanningListener = GetPrivateProfileIntW(L"Audio", L"CameraPanningListener", 1, g_iniPath) != 0;
+    g_fixHomeTheaterDyn     = GetPrivateProfileIntW(L"Audio", L"FixHomeTheaterDynamicObjects", 1, g_iniPath) != 0;
 
     // Home Theater profile ([Audio] section)
     g_htProfile.elevationLift = GetPrivateProfileIntW(L"Audio", L"ElevationLift", 1, g_iniPath) != 0;
@@ -1796,6 +1798,59 @@ bool ResolveAkSetBusConfig(HMODULE mod)
     return patchedApply || patchedInit;
 }
 
+bool PatchCameraPanningListener(HMODULE mod)
+{
+    auto* base = reinterpret_cast<BYTE*>(mod);
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
+
+    // Inside ListenerManager::Update:
+    //   subps xmm7, xmm9          ; xmm7 = cameraPos - kratosHeadPos
+    //   ...
+    //   movaps xmm1, xmm5         ; xmm1 = listenerPanningPosFactor (overridden forward on sled!)
+    //   shufps xmm1, xmm1, 0
+    //   ...
+    //   mulps xmm1, xmm7          ; 0F 59 CF -> patch to 0F 28 CF (movaps xmm1, xmm7)
+    //   addps xmm1, xmm9          ; xmm1 = kratosHeadPos + (cameraPos - kratosHeadPos) = cameraPos!
+    // Keeps listenerAttenuationPos, PropagationPos, and ObstructionPos 100% untouched.
+    static constexpr BYTE kSig[] = {
+        0x41, 0x0F, 0x5C, 0xF9,             // subps xmm7, xmm9
+        0x44, 0x0F, 0x29, 0x5C, 0x24, 0x70, // movaps [rsp+70h], xmm11
+        0x41, 0x0F, 0x28, 0xC0,             // movaps xmm0, xmm8
+        0x44, 0x0F, 0x29, 0x5C, 0x24, 0x40, // movaps [rsp+40h], xmm11
+        0x0F, 0xC6, 0xC0, 0x00,             // shufps xmm0, xmm0, 0
+        0x4C, 0x8D, 0x4C, 0x24, 0x30,       // lea r9, [rsp+30h]
+        0x0F, 0x28, 0xCD                    // movaps xmm1, xmm5
+    };
+
+    auto* sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD s = 0; s < nt->FileHeader.NumberOfSections; ++s, ++sec) {
+        if (!(sec->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        BYTE* start = base + sec->VirtualAddress;
+        size_t len = sec->Misc.VirtualSize;
+        if (len < sizeof(kSig) + 32) continue;
+        for (size_t i = 0; i + sizeof(kSig) + 32 <= len; ++i) {
+            if (memcmp(start + i, kSig, sizeof(kSig)) != 0) continue;
+            // Expect mulps xmm1, xmm7 (0F 59 CF) at offset +56 from subps (i + 0x38)
+            BYTE* p = start + i + 0x38;
+            if (p[0] != 0x0F || p[1] != 0x59 || p[2] != 0xCF) continue;
+            DWORD oldProt = 0;
+            if (VirtualProtect(p, 3, PAGE_EXECUTE_READWRITE, &oldProt)) {
+                p[1] = 0x28; // 0F 59 CF (mulps xmm1, xmm7) -> 0F 28 CF (movaps xmm1, xmm7)
+                VirtualProtect(p, 3, oldProt, &oldProt);
+                FlushInstructionCache(GetCurrentProcess(), p, 3);
+                LogLine("[Patch] CameraPanningListener APPLIED at RVA 0x%llX (0F 59 CF -> 0F 28 CF: listenerPanningPos = cameraPos)",
+                        static_cast<unsigned long long>(p - base));
+                return true;
+            }
+        }
+    }
+    LogLine("[Patch] CameraPanningListener signature not found; skipped.");
+    return false;
+}
+
 bool PatchHomeTheaterDynamicObjects(HMODULE mod)
 {
     auto* base = reinterpret_cast<BYTE*>(mod);
@@ -1875,10 +1930,10 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v2.0 attached to %s ===", exeUtf8);
-    LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
+    LogLine("=== GoWR Audio Fix & Logger v2.1 attached to %s ===", exeUtf8);
+    LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s CameraPanningListener=%d FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
-            DialogueBusModeName(g_dialogueBusMode),
+            DialogueBusModeName(g_dialogueBusMode), g_cameraPanningListener ? 1 : 0,
             g_fixHomeTheaterDyn ? 1 : 0, g_elevationLift ? 1 : 0, g_smoothTurns ? 1 : 0, g_softLimiter ? 1 : 0,
             g_bedGainDb, g_fcGainDb, g_dynGainDb, g_heightGainDb, g_wasapiGainDb, g_lfeExtract, g_centerToLR, g_frontToCenter, g_minObjRadius);
 
@@ -1886,6 +1941,9 @@ void AudioLogger_Init(HMODULE selfModule)
     if (_wcsicmp(exeName, L"GoWR.exe") == 0) {
         if (g_fixHomeTheaterDyn) {
             PatchHomeTheaterDynamicObjects(mainMod);
+        }
+        if (g_cameraPanningListener) {
+            PatchCameraPanningListener(mainMod);
         }
         if (g_dialogueBusMode != DialogueBusMode::Game) {
             ResolveAkSetBusConfig(mainMod);
