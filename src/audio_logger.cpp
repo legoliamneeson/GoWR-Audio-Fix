@@ -45,6 +45,7 @@ struct AudioProfile {
     float wasapiGainDb;
     float lfeExtract;
     float centerToLR;
+    float frontToCenter;
     float minObjRadius;
     float smoothTauSec;
 };
@@ -73,12 +74,14 @@ float g_heightGainLin = 1.0f;
 float g_wasapiGainLin = 1.0f;
 float g_lfeExtract = 0.65f;
 float g_centerToLR = 0.0f;
+float g_frontToCenter = 0.55f;
 float g_minObjRadius = 1.0f;
 float g_smoothTauSec = 0.075f;
 float g_lfeLp1 = 0.0f;
 float g_lfeLp2 = 0.0f;
 float g_fcEnv = 0.0f;
 float g_fcLevelerGain = 1.0f;
+float g_frontCorr = 0.0f;
 float g_busGain = 1.0f;
 
 const char* OutputModeName(OutputMode m)
@@ -129,6 +132,7 @@ void ApplyProfile(bool headphones)
     g_wasapiGainDb     = p.wasapiGainDb;
     g_lfeExtract       = p.lfeExtract;
     g_centerToLR       = p.centerToLR;
+    g_frontToCenter    = p.frontToCenter;
     g_minObjRadius     = p.minObjRadius;
     g_smoothTauSec     = p.smoothTauSec;
     g_bedGainLin       = DbToLin(g_bedGainDb);
@@ -163,6 +167,7 @@ void LogInitPath(HMODULE self)
     g_htProfile.wasapiGainDb  = IniFloat(L"Audio", L"WasapiStereoGainDb",     1.5f, -24.0f, 12.0f);
     g_htProfile.lfeExtract    = IniFloat(L"Audio", L"LfeBassExtract",         0.65f,  0.0f,  2.0f);
     g_htProfile.centerToLR    = IniFloat(L"Audio", L"CenterToLR",             0.0f,   0.0f,  1.0f);
+    g_htProfile.frontToCenter = IniFloat(L"Audio", L"FrontToCenter",          0.55f,  0.0f,  0.85f);
     g_htProfile.minObjRadius  = IniFloat(L"Audio", L"MinObjectRadius",        1.0f,   0.0f,  5.0f);
     g_htProfile.smoothTauSec  = 0.075f;
 
@@ -181,6 +186,7 @@ void LogInitPath(HMODULE self)
     g_hpProfile.wasapiGainDb  = IniFloat(L"Headphones", L"WasapiStereoGainDb",     0.0f, -24.0f, 12.0f);
     g_hpProfile.lfeExtract    = IniFloat(L"Headphones", L"LfeBassExtract",         0.0f,   0.0f,  2.0f);
     g_hpProfile.centerToLR    = IniFloat(L"Headphones", L"CenterToLR",             0.0f,   0.0f,  1.0f);
+    g_hpProfile.frontToCenter = IniFloat(L"Headphones", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
     g_hpProfile.minObjRadius  = IniFloat(L"Headphones", L"MinObjectRadius",        0.40f,  0.0f,  5.0f);
     g_hpProfile.smoothTauSec  = 0.025f;
 
@@ -902,49 +908,111 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
                     float gain = g_bedGainLin;
                     if (idx == 2) gain *= g_fcGainLin;
                     else if (idx >= 8) gain *= g_heightGainLin;
-                    if (idx == 2 && g_fcLevelerDb > 0.05f) {
-                        // Upward companion dialogue leveler on Static FC:
-                        // Smoothly lifts quiet companion lines (-48..-28 dBFS) up to +CenterDialogueLevelerDb
-                        // while leaving silence/ambience (< -48 dBFS) and loud Kratos lines (> -18 dBFS) untouched.
-                        auto smoothstep = [](float lo, float hi, float x) {
-                            float t = std::clamp((x - lo) / (hi - lo), 0.0f, 1.0f);
-                            return t * t * (3.0f - 2.0f * t);
-                        };
-                        float env = g_fcEnv;
-                        float lg = g_fcLevelerGain;
-                        constexpr float kEnvAtk = 0.0020f; // ~10 ms @ 48 kHz
-                        constexpr float kEnvRel = 0.00015f; // ~140 ms @ 48 kHz
-                        constexpr float kGainAtk = 0.0010f; // ~20 ms
-                        constexpr float kGainRel = 0.000083f; // ~250 ms
-                        for (UINT32 f = 0; f < count; ++f) {
-                            float base = t.buf[f] * gain;
-                            float a = std::fabs(base);
-                            env += (a > env ? kEnvAtk : kEnvRel) * (a - env);
-                            float gate = smoothstep(0.0035f, 0.010f, env);
-                            float loudTaper = 1.0f - smoothstep(0.035f, 0.14f, env);
-                            float targetLg = 1.0f + (g_fcLevelerMaxLin - 1.0f) * gate * loudTaper;
-                            lg += (targetLg < lg ? kGainAtk : kGainRel) * (targetLg - lg);
-                            float v = base * lg;
-                            if (g_softLimiter && std::fabs(v) > 0.95f) {
-                                v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
-                            }
-                            t.buf[f] = v;
+                    for (UINT32 f = 0; f < count; ++f) {
+                        float v = t.buf[f] * gain;
+                        if (g_softLimiter && std::fabs(v) > 0.95f) {
+                            v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
                         }
-                        g_fcEnv = env;
-                        g_fcLevelerGain = lg;
-                    } else {
-                        for (UINT32 f = 0; f < count; ++f) {
-                            float v = t.buf[f] * gain;
-                            if (g_softLimiter && std::fabs(v) > 0.95f) {
-                                v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
-                            }
-                            t.buf[f] = v;
-                        }
+                        t.buf[f] = v;
                     }
                 }
             }
         }
         if (t.endingThisQuantum) t.ptr = nullptr;
+    }
+
+    // Pass 1a: Correlated Spatial-Bed Front-to-Center steering + close front Dynamic Object anchoring.
+    // Pulls correlated front-stage content (including companion dialogue when Center Pan Dialogue is OFF)
+    // OUT of wide L/R satellites and INTO the discrete Center speaker without touching 2D WASAPI music
+    // or hard-panned L/R effects.
+    if (g_frontToCenter > 0.0f && g_centerToLR <= 0.0f && bedBufs[0] && bedBufs[1] && bedBufs[2]) {
+        UINT32 n = std::min({ bedCounts[0], bedCounts[1], bedCounts[2] });
+        if (n > 0) {
+            float eMid = 0.0f, eSide = 0.0f;
+            for (UINT32 f = 0; f < n; ++f) {
+                float m = 0.5f * (bedBufs[0][f] + bedBufs[1][f]);
+                float s = 0.5f * (bedBufs[0][f] - bedBufs[1][f]);
+                eMid += m * m;
+                eSide += s * s;
+            }
+            float rawCorr = std::clamp((eMid - eSide) / (eMid + eSide + 1e-9f), 0.0f, 1.0f);
+            float startCorr = g_frontCorr;
+            float targetCorr = startCorr + (rawCorr > startCorr ? 0.25f : 0.10f) * (rawCorr - startCorr);
+            g_frontCorr = targetCorr;
+            float invN = 1.0f / static_cast<float>(n);
+            for (UINT32 f = 0; f < n; ++f) {
+                float corr = startCorr + (targetCorr - startCorr) * (static_cast<float>(f + 1) * invN);
+                float steer = std::min(0.85f, g_frontToCenter * corr);
+                if (steer <= 1e-4f) continue;
+                float l = bedBufs[0][f];
+                float r = bedBufs[1][f];
+                float extracted = 0.5f * (l + r) * steer;
+                bedBufs[0][f] = l - extracted;
+                bedBufs[1][f] = r - extracted;
+                float c = bedBufs[2][f] + extracted * 1.25f;
+                if (g_softLimiter && std::fabs(c) > 0.95f)
+                    c = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(c) - 0.95f) * 20.0f), c);
+                bedBufs[2][f] = c;
+            }
+        }
+        // Gently anchor close, ear-level front-of-camera dynamic objects (e.g. companions speaking in front) into FC
+        for (int d = 0; d < dynBufCount; ++d) {
+            TrackedObj* obj = dynObjs[d];
+            if (!obj || !obj->hasPos || obj->z >= 0.0f) continue;
+            float horiz = std::hypot(obj->x, obj->z);
+            float r = std::hypot(horiz, obj->y);
+            if (horiz < 1e-4f || r >= 12.0f) continue;
+            float el = std::fabs(obj->y) / r;
+            if (el >= 0.35f) continue; // keep overhead/floor Atmos effects 100% discrete
+            float frontCos = -obj->z / horiz;
+            float frontWeight = std::clamp((frontCos - 0.75f) / 0.25f, 0.0f, 1.0f);
+            if (frontWeight <= 0.0f) continue;
+            float distWeight = std::clamp((12.0f - r) / 8.0f, 0.0f, 1.0f);
+            float steerDyn = g_frontToCenter * frontWeight * distWeight * 0.45f;
+            float dynKeep = 1.0f - steerDyn * 0.65f;
+            UINT32 n = std::min(dynCounts[d], bedCounts[2]);
+            float* db = dynBufs[d];
+            for (UINT32 f = 0; f < n; ++f) {
+                float s = db[f];
+                db[f] = s * dynKeep;
+                float c = bedBufs[2][f] + s * steerDyn;
+                if (g_softLimiter && std::fabs(c) > 0.95f)
+                    c = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(c) - 0.95f) * 20.0f), c);
+                bedBufs[2][f] = c;
+            }
+        }
+    }
+
+    // Pass 1a-2: Upward companion dialogue leveler on Static FC (lifts quiet companion lines in FC
+    // including steered front-stage companion voices when Center Pan Dialogue is OFF).
+    if (g_fcLevelerDb > 0.05f && bedBufs[2] && bedCounts[2] > 0) {
+        auto smoothstep = [](float lo, float hi, float x) {
+            float t = std::clamp((x - lo) / (hi - lo), 0.0f, 1.0f);
+            return t * t * (3.0f - 2.0f * t);
+        };
+        float env = g_fcEnv;
+        float lg = g_fcLevelerGain;
+        constexpr float kEnvAtk = 0.0020f; // ~10 ms @ 48 kHz
+        constexpr float kEnvRel = 0.00015f; // ~140 ms @ 48 kHz
+        constexpr float kGainAtk = 0.0010f; // ~20 ms
+        constexpr float kGainRel = 0.000083f; // ~250 ms
+        UINT32 count = bedCounts[2];
+        for (UINT32 f = 0; f < count; ++f) {
+            float base = bedBufs[2][f];
+            float a = std::fabs(base);
+            env += (a > env ? kEnvAtk : kEnvRel) * (a - env);
+            float gate = smoothstep(0.0035f, 0.010f, env);
+            float loudTaper = 1.0f - smoothstep(0.035f, 0.14f, env);
+            float targetLg = 1.0f + (g_fcLevelerMaxLin - 1.0f) * gate * loudTaper;
+            lg += (targetLg < lg ? kGainAtk : kGainRel) * (targetLg - lg);
+            float v = base * lg;
+            if (g_softLimiter && std::fabs(v) > 0.95f) {
+                v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
+            }
+            bedBufs[2][f] = v;
+        }
+        g_fcEnv = env;
+        g_fcLevelerGain = lg;
     }
 
     // Pass 1b: CenterToLR phantom-center fill for Static FC AND front-center Dynamic Objects
@@ -1200,9 +1268,9 @@ HRESULT STDMETHODCALLTYPE Hook_SAC_Activate(ISpatialAudioClient* self, const PRO
             OutputModeName(g_outputMode), detectedHeadphones ? "Headphones" : "HomeTheater",
             winMaxDyn, static_cast<unsigned>(winStaticMask),
             useHeadphones ? "Headphones (Dolby Atmos for Headphones)" : "HomeTheater");
-    LogLine("  [ActiveProfile] ElevationLift=%d SmoothTurns=%d(%.0fms) SoftLimiter=%d Bed=%+.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%+.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f MinRadius=%.2f",
+    LogLine("  [ActiveProfile] ElevationLift=%d SmoothTurns=%d(%.0fms) SoftLimiter=%d Bed=%+.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%+.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             g_elevationLift ? 1 : 0, g_smoothTurns ? 1 : 0, g_smoothTauSec * 1000.0f, g_softLimiter ? 1 : 0,
-            g_bedGainDb, g_fcGainDb, g_fcLevelerDb, g_dynGainDb, g_heightGainDb, g_wasapiGainDb, g_lfeExtract, g_centerToLR, g_minObjRadius);
+            g_bedGainDb, g_fcGainDb, g_fcLevelerDb, g_dynGainDb, g_heightGainDb, g_wasapiGainDb, g_lfeExtract, g_centerToLR, g_frontToCenter, g_minObjRadius);
     if (params && params->vt == VT_BLOB && params->blob.pBlobData &&
         params->blob.cbSize >= sizeof(SpatialAudioObjectRenderStreamActivationParams)) {
         const auto* p = reinterpret_cast<const SpatialAudioObjectRenderStreamActivationParams*>(params->blob.pBlobData);
@@ -1674,7 +1742,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v1.7 attached to %s ===", exeUtf8);
+    LogLine("=== GoWR Audio Fix & Logger v1.8 attached to %s ===", exeUtf8);
     LogLine("[Config] OutputMode=%s Active=%s FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             g_fixHomeTheaterDyn ? 1 : 0, g_elevationLift ? 1 : 0, g_smoothTurns ? 1 : 0, g_softLimiter ? 1 : 0,

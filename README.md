@@ -17,14 +17,14 @@ Runtime `version.dll` proxy for **God of War Ragnarök (PC)** that fixes Dolby A
    Lifts GoWR's quiet 7.1.4 + dynamic-object spatial mix (`+9 dB`) together with its 2D/player-attached WASAPI stream (`+7 dB`: music, UI, Kratos's close combat cues), protected by a smooth master bus headroom limiter.
 4. **Active Subwoofer (LFE) Bass (Home Theater):**
    GoWR leaves the spatial LFE channel silent (`0.000`). In Home Theater mode, smoothly extracts sub-80 Hz bass (12 dB/oct LPF) into LFE.
-5. **Clean Discrete Center & Companion Dialogue Leveler (`DialogueCenterGainDb`, `CenterDialogueLevelerDb`):**
-   Keeps `CenterToLR=0.0` by default so discrete Left/Right satellites aren't overloaded, lowers the 2D WASAPI stereo boost (`+1.5 dB` instead of clipping FL/FR at `1.0`), and applies a smooth upward dialogue leveler on Static FC (`+6.0 dB` max on quiet companion lines, gated below `-48 dBFS` ambience and tapering off on loud Kratos lines). Pair with **Center Pan Dialogue = ON** in-game. Set `CenterToLR=0.35–0.50` only if you have no physical center speaker.
+5. **Clean Discrete Center, Front-to-Center Steering & Companion Dialogue Leveler (`FrontToCenter`, `DialogueCenterGainDb`, `CenterDialogueLevelerDb`):**
+   Keeps `CenterToLR=0.0` by default so discrete Left/Right satellites aren't overloaded, lowers the 2D WASAPI stereo boost (`+1.5 dB`), steers correlated Spatial-Bed `FL`/`FR` + close front ear-level dynamic objects into `FC` (`FrontToCenter=0.55`) so companion voices anchor into your Center speaker **even with in-game `Center Pan Dialogue` OFF** (never touching 2D WASAPI music or hard-panned L/R SFX), and applies a smooth upward dialogue leveler on Static FC (`+6.0 dB` max on quiet companion lines, gated below `-48 dBFS` ambience and tapering off on loud Kratos lines). Set `CenterToLR=0.35–0.50` only if you have no physical center speaker.
 6. **Overhead Presence & Smooth Panning:**
    Applies spherical camera-turn smoothing (auto-resetting on recycled object slots) and minimum object radius clamping to prevent ultra-close sounds from whipping behind Kratos.
 
 ## Installation
 
-1. Download **`GoWRAudioFix-v1.7.zip`** from the [Releases](../../releases) page.
+1. Download **`GoWRAudioFix-v1.8.zip`** from the [Releases](../../releases) page.
 2. Extract `version.dll` and `GoWRAudioFix.ini` into your God of War Ragnarök folder (next to `GoWR.exe`), e.g.:
    `...\steamapps\common\God of War Ragnarok\`
 3. Enable **Dolby Atmos for Home Theater** or **Dolby Atmos for Headphones** in Windows Sound settings.
