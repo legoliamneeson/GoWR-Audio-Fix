@@ -1,4 +1,4 @@
-GoWRAudioFix v1.9 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
+GoWRAudioFix v2.0 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
 ================================================================================
 
 What This Mod Fixes
@@ -15,17 +15,15 @@ What This Mod Fixes
 3. Active Subwoofer (LFE) Bass:
    GoWR leaves the spatial LFE channel silent (0.000). This mod smoothly extracts
    sub-80 Hz bass (12 dB/oct LPF) into LFE.
-4. Wwise "VO" Dialogue Bus Fix (DialogueBusMode=Front3) & Companion Leveler:
+4. Wwise "VO" Dialogue Bus Fix (DialogueBusMode=Center) & Companion Leveler:
    When in-game "Center Pan Dialogue" is OFF, GoWR sets Wwise's "VO" bus to
-   "Same as Parent" (7.1.4 + System Audio Objects), promoting companion voices
-   (Atreus, Mimir on Kratos's hip, Freya) into zero-spread Dynamic Atmos Objects
-   or quiet rear channels. `DialogueBusMode=Front3` calls Wwise's
-   `AK::SoundEngine::SetBusConfig("VO", 3.0 FL|FC|FR)` so ONLY the dialogue bus
-   stays cleanly anchored across Front Left / Center / Right (preserving natural
-   L/C/R companion panning while stopping Mimir/Atreus from vanishing behind you)
-   while enemies, combat, ambience, and overhead Atmos heights remain 100% 3D!
-   Paired with `CenterToLR=0.0`, gentle `FrontToCenter=0.25`, and a smooth upward
-   `CenterDialogueLevelerDb=6.0` on FC.
+   "Same as Parent" (7.1.4 + System Audio Objects), which buries companion
+   voices (Atreus, Mimir, Freya) and causes the sled/boat rear-speaker bug.
+   `DialogueBusMode=Center` (default) locks Wwise's `"VO"` bus to `1.0 (FC)`
+   at both WwiseInit and ApplyCenterPanDialogue so all dialogue stays anchored
+   in Center with zero rear-speaker bleed — while enemies, combat, music,
+   ambience, and overhead Atmos heights remain 100% 3D! Paired with
+   `CenterToLR=0.0` (clean L/R satellite balance) and `CenterDialogueLevelerDb=4.0`.
 5. Overhead Presence & Smooth Panning:
    Applies a perceptual elevation lift curve, smooth spherical camera-turn
    panning, and a 1.0 m minimum object radius to prevent close over-the-shoulder

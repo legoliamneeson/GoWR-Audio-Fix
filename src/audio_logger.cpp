@@ -52,12 +52,10 @@ struct AudioProfile {
 };
 
 OutputMode g_outputMode = OutputMode::Auto;
-DialogueBusMode g_dialogueBusMode = DialogueBusMode::Front3;
+DialogueBusMode g_dialogueBusMode = DialogueBusMode::Center;
 bool g_activeHeadphones = false;
 using Fn_AkSetBusConfig = int32_t (__fastcall*)(const char* busName, uint32_t channelConfig);
 Fn_AkSetBusConfig g_akSetBusConfig = nullptr;
-ULONGLONG g_voBusNextApplyMs = 0;
-int g_voBusApplyCount = 0;
 AudioProfile g_htProfile{};
 AudioProfile g_hpProfile{};
 
@@ -111,12 +109,12 @@ const char* DialogueBusModeName(DialogueBusMode m)
 DialogueBusMode ParseDialogueBusMode(const wchar_t* sec, const wchar_t* key)
 {
     wchar_t buf[64]{};
-    GetPrivateProfileStringW(sec, key, L"Front3", buf, 64, g_iniPath);
+    GetPrivateProfileStringW(sec, key, L"Center", buf, 64, g_iniPath);
     if (_wcsicmp(buf, L"Game") == 0 || _wcsicmp(buf, L"Off") == 0 || _wcsicmp(buf, L"0") == 0)
         return DialogueBusMode::Game;
-    if (_wcsicmp(buf, L"Center") == 0 || _wcsicmp(buf, L"Mono") == 0 || _wcsicmp(buf, L"1.0") == 0 || _wcsicmp(buf, L"2") == 0)
-        return DialogueBusMode::Center;
-    return DialogueBusMode::Front3;
+    if (_wcsicmp(buf, L"Front3") == 0 || _wcsicmp(buf, L"3.0") == 0 || _wcsicmp(buf, L"1") == 0)
+        return DialogueBusMode::Front3;
+    return DialogueBusMode::Center;
 }
 
 OutputMode ParseOutputMode(const wchar_t* sec, const wchar_t* key)
@@ -187,14 +185,14 @@ void LogInitPath(HMODULE self)
     g_htProfile.smoothTurns   = GetPrivateProfileIntW(L"Audio", L"SmoothTurns", 1, g_iniPath) != 0;
     g_htProfile.softLimiter   = GetPrivateProfileIntW(L"Audio", L"SoftLimiter", 1, g_iniPath) != 0;
     g_htProfile.bedGainDb     = IniFloat(L"Audio", L"SpatialBedGainDb",       6.0f, -12.0f, 24.0f);
-    g_htProfile.fcGainDb      = IniFloat(L"Audio", L"DialogueCenterGainDb",   3.5f, -12.0f, 18.0f);
-    g_htProfile.fcLevelerDb   = IniFloat(L"Audio", L"CenterDialogueLevelerDb", 6.0f,  0.0f, 12.0f);
+    g_htProfile.fcGainDb      = IniFloat(L"Audio", L"DialogueCenterGainDb",   2.0f, -12.0f, 18.0f);
+    g_htProfile.fcLevelerDb   = IniFloat(L"Audio", L"CenterDialogueLevelerDb", 4.0f,  0.0f, 12.0f);
     g_htProfile.dynGainDb     = IniFloat(L"Audio", L"DynamicObjectGainDb",    7.5f, -12.0f, 24.0f);
     g_htProfile.heightGainDb  = IniFloat(L"Audio", L"HeightBedGainDb",        2.0f, -12.0f, 18.0f);
     g_htProfile.wasapiGainDb  = IniFloat(L"Audio", L"WasapiStereoGainDb",     1.5f, -24.0f, 12.0f);
     g_htProfile.lfeExtract    = IniFloat(L"Audio", L"LfeBassExtract",         0.65f,  0.0f,  2.0f);
     g_htProfile.centerToLR    = IniFloat(L"Audio", L"CenterToLR",             0.0f,   0.0f,  1.0f);
-    g_htProfile.frontToCenter = IniFloat(L"Audio", L"FrontToCenter",          0.25f,  0.0f,  0.85f);
+    g_htProfile.frontToCenter = IniFloat(L"Audio", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
     g_htProfile.minObjRadius  = IniFloat(L"Audio", L"MinObjectRadius",        1.0f,   0.0f,  5.0f);
     g_htProfile.smoothTauSec  = 0.075f;
 
@@ -1877,7 +1875,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v1.9.2 attached to %s ===", exeUtf8);
+    LogLine("=== GoWR Audio Fix & Logger v2.0 attached to %s ===", exeUtf8);
     LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             DialogueBusModeName(g_dialogueBusMode),
