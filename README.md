@@ -13,20 +13,21 @@ Runtime `version.dll` proxy for **God of War Ragnarök (PC)** that fixes Dolby A
    - Zero phantom-center bleed (`CenterToLR=0.0`, since Dolby Atmos for Headphones renders discrete Front Center natively)
    - Clean binaural headroom (`+2 dB` spatial / `0 dB` WASAPI stereo)
    - Closer natural close-object radius (`0.40 m`) and crisp `25 ms` spherical turn tracking
-3. **Balanced Home Theater Loudness (Zero Clipping):**
-   Lifts GoWR's quiet 7.1.4 spatial bed (`+6.0 dB`) and 3D dynamic objects (`+7.5 dB`) alongside its 2D WASAPI stream (`+1.5 dB`: music, UI, Kratos cues) without overloading L/R satellites, protected by a smooth master bus headroom limiter.
+3. **Vanilla-Faithful Home Theater Loudness (Zero Clipping):**
+   Gently lifts GoWR's 7.1.4 spatial bed (`+3.0 dB`), 3D dynamic objects (`+3.0 dB`), and 2D WASAPI stream (`+2.0 dB`: music, UI, Kratos cues) in lockstep so music, SFX, and satellite objects stay naturally balanced like the original PCM mix, protected by a smooth master bus headroom limiter.
 4. **Active Subwoofer (LFE) Bass (Home Theater):**
    GoWR leaves the spatial LFE channel silent (`0.000`). In Home Theater mode, smoothly extracts sub-80 Hz bass (12 dB/oct LPF) into LFE.
 5. **Natural 3D Companion Dialogue & Anti-Muffle Listener Fixes (`CameraPanningListener=1`, `KratosObstructionListener=1`):**
    - `CameraPanningListener=1` locks Wwise's `listenerPanningPos` to the Camera so companions in front of the camera on the sled/boat play from the front while companions behind you on foot still play naturally from behind (`DialogueBusMode=Game` by default; optional `DialogueBusMode=Center` if you prefer locking all dialogue to Center).
    - `KratosObstructionListener=1` anchors Wwise's `listenerObstructionPos` to Kratos's head (instead of the behind-the-shoulder camera) so Kratos's body and close camera-angle geometry stop triggering Wwise's Obstruction LPF and muffling nearby companion dialogue, while real walls/doors still obstruct normally.
-   - `DialogueCenterGainDb=3.5` + `CenterDialogueLevelerDb=6.0` lifts quiet companion lines cleanly in Center while `CenterToLR=0.0` keeps L/R satellites clean.
+   - `[CompanionDialogue]` patches the retail English companion banter banks (Atreus, Freya, Brok, Angrboda, Sindri, Ingrid, Thrud, Thor) with subtle near-field gain (`AtreusNearGainDb=2.0`, `FreyaNearGainDb=2.5`, `OtherCompanionsNearGainDb=2.5`, fading to `0 dB` by 12 m) and tight directional near-field spread/blend (`NearField=1`) so close companions stay clear without collapsing 3D directionality.
+   - Subtle `DialogueCenterGainDb=1.0` + `CenterDialogueLevelerDb=2.0` keeps close companion dialogue clear without collapsing 3D directionality, while `CenterToLR=0.0` keeps L/R satellites clean.
 6. **Overhead Presence & Smooth Panning:**
    Applies spherical camera-turn smoothing (auto-resetting on recycled object slots) and minimum object radius clamping to prevent ultra-close sounds from whipping behind Kratos.
 
 ## Installation
 
-1. Download **`GoWRAudioFix-v2.2.zip`** from the [Releases](../../releases) page.
+1. Download **`GoWRAudioFix-v2.10.zip`** from the [Releases](../../releases) page.
 2. Extract `version.dll` and `GoWRAudioFix.ini` into your God of War Ragnarök folder (next to `GoWR.exe`), e.g.:
    `...\steamapps\common\God of War Ragnarok\`
 3. Enable **Dolby Atmos for Home Theater** or **Dolby Atmos for Headphones** in Windows Sound settings.

@@ -1,3 +1,4 @@
+#include <intrin.h>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -188,13 +189,13 @@ void LogInitPath(HMODULE self)
     g_htProfile.elevationLift = GetPrivateProfileIntW(L"Audio", L"ElevationLift", 1, g_iniPath) != 0;
     g_htProfile.smoothTurns   = GetPrivateProfileIntW(L"Audio", L"SmoothTurns", 1, g_iniPath) != 0;
     g_htProfile.softLimiter   = GetPrivateProfileIntW(L"Audio", L"SoftLimiter", 1, g_iniPath) != 0;
-    g_htProfile.bedGainDb     = IniFloat(L"Audio", L"SpatialBedGainDb",       6.0f, -12.0f, 24.0f);
-    g_htProfile.fcGainDb      = IniFloat(L"Audio", L"DialogueCenterGainDb",   3.5f, -12.0f, 18.0f);
-    g_htProfile.fcLevelerDb   = IniFloat(L"Audio", L"CenterDialogueLevelerDb", 6.0f,  0.0f, 12.0f);
-    g_htProfile.dynGainDb     = IniFloat(L"Audio", L"DynamicObjectGainDb",    7.5f, -12.0f, 24.0f);
-    g_htProfile.heightGainDb  = IniFloat(L"Audio", L"HeightBedGainDb",        2.0f, -12.0f, 18.0f);
-    g_htProfile.wasapiGainDb  = IniFloat(L"Audio", L"WasapiStereoGainDb",     1.5f, -24.0f, 12.0f);
-    g_htProfile.lfeExtract    = IniFloat(L"Audio", L"LfeBassExtract",         0.65f,  0.0f,  2.0f);
+    g_htProfile.bedGainDb     = IniFloat(L"Audio", L"SpatialBedGainDb",       3.0f, -12.0f, 24.0f);
+    g_htProfile.fcGainDb      = IniFloat(L"Audio", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
+    g_htProfile.fcLevelerDb   = IniFloat(L"Audio", L"CenterDialogueLevelerDb", 2.0f,  0.0f, 12.0f);
+    g_htProfile.dynGainDb     = IniFloat(L"Audio", L"DynamicObjectGainDb",    3.0f, -12.0f, 24.0f);
+    g_htProfile.heightGainDb  = IniFloat(L"Audio", L"HeightBedGainDb",        1.0f, -12.0f, 18.0f);
+    g_htProfile.wasapiGainDb  = IniFloat(L"Audio", L"WasapiStereoGainDb",     2.0f, -24.0f, 12.0f);
+    g_htProfile.lfeExtract    = IniFloat(L"Audio", L"LfeBassExtract",         0.50f,  0.0f,  2.0f);
     g_htProfile.centerToLR    = IniFloat(L"Audio", L"CenterToLR",             0.0f,   0.0f,  1.0f);
     g_htProfile.frontToCenter = IniFloat(L"Audio", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
     g_htProfile.minObjRadius  = IniFloat(L"Audio", L"MinObjectRadius",        1.0f,   0.0f,  5.0f);
@@ -207,12 +208,12 @@ void LogInitPath(HMODULE self)
     g_hpProfile.elevationLift = GetPrivateProfileIntW(L"Headphones", L"ElevationLift", 0, g_iniPath) != 0;
     g_hpProfile.smoothTurns   = GetPrivateProfileIntW(L"Headphones", L"SmoothTurns", 1, g_iniPath) != 0;
     g_hpProfile.softLimiter   = GetPrivateProfileIntW(L"Headphones", L"SoftLimiter", 1, g_iniPath) != 0;
-    g_hpProfile.bedGainDb     = IniFloat(L"Headphones", L"SpatialBedGainDb",       2.0f, -12.0f, 24.0f);
-    g_hpProfile.fcGainDb      = IniFloat(L"Headphones", L"DialogueCenterGainDb",   3.5f, -12.0f, 18.0f);
-    g_hpProfile.fcLevelerDb   = IniFloat(L"Headphones", L"CenterDialogueLevelerDb", 6.0f,  0.0f, 12.0f);
-    g_hpProfile.dynGainDb     = IniFloat(L"Headphones", L"DynamicObjectGainDb",    3.0f, -12.0f, 24.0f);
+    g_hpProfile.bedGainDb     = IniFloat(L"Headphones", L"SpatialBedGainDb",       1.5f, -12.0f, 24.0f);
+    g_hpProfile.fcGainDb      = IniFloat(L"Headphones", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
+    g_hpProfile.fcLevelerDb   = IniFloat(L"Headphones", L"CenterDialogueLevelerDb", 2.0f,  0.0f, 12.0f);
+    g_hpProfile.dynGainDb     = IniFloat(L"Headphones", L"DynamicObjectGainDb",    1.5f, -12.0f, 24.0f);
     g_hpProfile.heightGainDb  = IniFloat(L"Headphones", L"HeightBedGainDb",        0.0f, -12.0f, 18.0f);
-    g_hpProfile.wasapiGainDb  = IniFloat(L"Headphones", L"WasapiStereoGainDb",     0.0f, -24.0f, 12.0f);
+    g_hpProfile.wasapiGainDb  = IniFloat(L"Headphones", L"WasapiStereoGainDb",     0.5f, -24.0f, 12.0f);
     g_hpProfile.lfeExtract    = IniFloat(L"Headphones", L"LfeBassExtract",         0.0f,   0.0f,  2.0f);
     g_hpProfile.centerToLR    = IniFloat(L"Headphones", L"CenterToLR",             0.0f,   0.0f,  1.0f);
     g_hpProfile.frontToCenter = IniFloat(L"Headphones", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
@@ -408,6 +409,8 @@ bool HookVtableSlot(void* iface, size_t slot, void* detour)
 // Spatial Audio Object Telemetry
 // ---------------------------------------------------------------------------
 constexpr int kMaxTrackedObjs = 256;
+#include "dialogue_diag.h"
+
 constexpr int kBedChanCount = 12;
 
 float ToDb(float v)
@@ -434,7 +437,34 @@ int BedChannelIndex(AudioObjectType t)
     }
 }
 
+// Pre/post spatial meters. 48 kHz constant-peak bandpass with half-power
+// points at 2 and 5 kHz. One state per object slot and tap.
+struct SpeechMeter {
+    double z1,z2,energy,band;
+    unsigned samples;
+    void read(const char* tap, const float* buf, unsigned n, int slot, int channel,
+              float x,float y,float z,bool end,unsigned stride=1) {
+        for(unsigned j=0;j<n;j++){
+            double v=buf[j*stride], y0=0.16591068*v+z1;
+            z1=1.52545514*y0+z2;
+            z2=-0.16591068*v-0.66817864*y0;
+            energy+=v*v;band+=y0*y0;
+        }
+        samples+=n;
+        if(samples>=12000 || end){
+            if(samples && energy>1e-9) {
+                diag::push({tap,diag::Id(slot),diag::Id(channel),ToDb(float(std::sqrt(energy/samples))),
+                    ToDb(float(std::sqrt(band/samples))),float(samples)});
+                if(channel==12 && strcmp(tap,"PRE")==0)
+                    diag::push({"XYZ",diag::Id(slot),12,x,y,z});
+            }
+            samples=0;energy=band=0;
+            if(end) z1=z2=0;
+        }
+    }
+};
 struct TrackedObj {
+    SpeechMeter pre,post;
     ISpatialAudioObject* ptr;
     AudioObjectType type;
     float* buf;
@@ -900,6 +930,7 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
         UINT32 count = t.bufBytes / sizeof(float);
         if (g_win.lastFrames > 0 && count > g_win.lastFrames) count = g_win.lastFrames;
 
+        if(diag::enabled) t.pre.read("PRE",t.buf,count,i,t.type==AudioObjectType_Dynamic?12:BedChannelIndex(t.type),t.x,t.y,t.z,t.endingThisQuantum);
         if (t.type == AudioObjectType_Dynamic) {
             float targetElev = g_elevationLift ? t.elevGain : 1.0f;
             float startElev = t.curElevGain;
@@ -1184,6 +1215,13 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
     g_win.sumActiveDyn += activeDyn;
     if (activeDyn > g_win.peakActiveDyn) g_win.peakActiveDyn = activeDyn;
     if (audibleDyn > g_win.peakAudibleDyn) g_win.peakAudibleDyn = audibleDyn;
+    if (diag::enabled) for(int i=0;i<kMaxTrackedObjs;i++){
+        auto& t=g_objs[i];
+        if(!t.activeThisQuantum || !t.buf || (!t.ptr && !t.endingThisQuantum)) continue;
+        UINT32 n=t.bufBytes/sizeof(float);
+        if(g_win.lastFrames) n=std::min(n,g_win.lastFrames);
+        t.post.read("POST",t.buf,n,i,t.type==AudioObjectType_Dynamic?12:BedChannelIndex(t.type),t.x,t.y,t.z,t.endingThisQuantum);
+    }
     if (dynClippedThisQuantum) g_win.dynClipQuanta++;
 
     ULONGLONG now = GetTickCount64();
@@ -1338,6 +1376,8 @@ void HookSpatialAudioClient(ISpatialAudioClient* sac)
 // ---------------------------------------------------------------------------
 constexpr int kMaxWasapiClients = 16;
 struct WasapiTrack {
+    SpeechMeter meter[2];
+    unsigned rate;
     IAudioClient* client;
     IAudioRenderClient* render;
     UINT32 channels;
@@ -1397,6 +1437,9 @@ HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFra
         if (w->curBuf && numFrames > 0 && w->isFloat && w->channels > 0 && !(flags & AUDCLNT_BUFFERFLAGS_SILENT)) {
             float* f = reinterpret_cast<float*>(w->curBuf);
             UINT32 ch = w->channels > 8 ? 8 : w->channels;
+            if(diag::enabled && w->rate==48000 && numFrames<=w->curFrames)
+                for(unsigned c=0;c<std::min<UINT32>(2,ch);c++)
+                    w->meter[c].read("WASAPI",f+c,numFrames,int(w-g_wasapi),c,0,0,0,false,w->channels);
             bool applyTrim = std::fabs(g_wasapiGainDb) > 0.01f;
             for (UINT32 i = 0; i < numFrames; ++i) {
                 float* frame = f + static_cast<size_t>(i) * w->channels;
@@ -1469,6 +1512,7 @@ HRESULT STDMETHODCALLTYPE Hook_AC_Init(IAudioClient* self, AUDCLNT_SHAREMODE mod
         EnterCriticalSection(&g_statLock);
         if (WasapiTrack* w = FindWasapiByClient(self, true)) {
             w->channels = fmt->nChannels;
+            w->rate = fmt->nSamplesPerSec;
             w->isFloat = isFloat && fmt->wBitsPerSample == 32;
         }
         LeaveCriticalSection(&g_statLock);
@@ -1947,7 +1991,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v2.2 attached to %s ===", exeUtf8);
+    LogLine("=== GoWR Audio Fix & Logger v2.10 attached to %s ===", exeUtf8);
     LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s CameraPanningListener=%d KratosObstructionListener=%d FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             DialogueBusModeName(g_dialogueBusMode), g_cameraPanningListener ? 1 : 0, g_kratosObstructionListener ? 1 : 0,
@@ -1956,6 +2000,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     HMODULE mainMod = GetModuleHandleW(nullptr);
     if (_wcsicmp(exeName, L"GoWR.exe") == 0) {
+        diag::start(mainMod);
         if (g_fixHomeTheaterDyn) {
             PatchHomeTheaterDynamicObjects(mainMod);
         }

@@ -1,5 +1,5 @@
-GoWRAudioFix v2.2 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
-================================================================================
+GoWRAudioFix v2.10 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
+=================================================================================
 
 What This Mod Fixes
 -------------------
@@ -8,10 +8,11 @@ What This Mod Fixes
    Home Theater (where Windows reports 20 dynamic objects instead of 128). This
    mod patches that threshold check in memory so all 20 real 3D dynamic Atmos
    objects remain active alongside the 7.1.4 static bed.
-2. Balanced Loudness Across Both Audio Streams (Zero Clipping):
-   Lifts GoWR's quiet 7.1.4 spatial bed (+6.0 dB) and 3D dynamic objects (+7.5 dB)
-   alongside the 2D WASAPI stream (+1.5 dB: music, UI, Kratos cues) without
-   overloading L/R satellites, protected by a smooth master bus headroom limiter.
+2. Vanilla-Faithful Loudness Balance Across Both Audio Streams (Zero Clipping):
+   Gently lifts GoWR's 7.1.4 spatial bed (+3.0 dB), 3D dynamic objects (+3.0 dB),
+   and 2D WASAPI stream (+2.0 dB: music, UI, Kratos cues) in lockstep so music,
+   SFX, and pinpoint satellite objects stay naturally blended like the original
+   game mix, protected by a smooth master bus headroom limiter.
 3. Active Subwoofer (LFE) Bass:
    GoWR leaves the spatial LFE channel silent (0.000). This mod smoothly extracts
    sub-80 Hz bass (12 dB/oct LPF) into LFE.
@@ -23,10 +24,16 @@ What This Mod Fixes
      Kratos's head (instead of the behind-the-shoulder camera) so Kratos's body
      and close camera-angle geometry stop triggering Wwise's Obstruction LPF and
      muffling nearby companion dialogue, while real walls/doors still obstruct.
-   - `DialogueCenterGainDb=3.5` + `CenterDialogueLevelerDb=6.0` lifts quiet
-     companion lines cleanly in Center without touching L/R satellites
-     (`CenterToLR=0.0`). Set `DialogueBusMode=Center` if you prefer locking all
-     dialogue strictly to Center.
+   - `[CompanionDialogue]` patches the retail English companion banter banks
+     (Atreus, Freya, Brok, Angrboda, Sindri, Ingrid, Thrud, Thor) with subtle
+     near-field gain (`AtreusNearGainDb=2.0`, `FreyaNearGainDb=2.5`,
+     `OtherCompanionsNearGainDb=2.5`, fading to 0 dB by 12m) and tight
+     directional near-field spread/blend (`NearField=1`) so close companions
+     stay clear without losing 3D directionality.
+   - Subtle `DialogueCenterGainDb=1.0` + `CenterDialogueLevelerDb=2.0` keeps
+     close companion dialogue clear without overpowering 3D directionality or
+     L/R satellites (`CenterToLR=0.0`). Set `DialogueBusMode=Center` if you
+     prefer locking all dialogue strictly to Center.
 5. Overhead Presence & Smooth Panning:
    Applies a perceptual elevation lift curve, smooth spherical camera-turn
    panning, and a 1.0 m minimum object radius to prevent close over-the-shoulder
