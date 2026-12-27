@@ -22,12 +22,12 @@ Runtime `version.dll` proxy for **God of War Ragnarök (PC)** that fixes Dolby A
    - `KratosObstructionListener=1` anchors Wwise's `listenerObstructionPos` to Kratos's head (instead of the behind-the-shoulder camera) so Kratos's body and close camera-angle geometry stop triggering Wwise's Obstruction LPF and muffling nearby companion dialogue, while real walls/doors still obstruct normally.
    - `[CompanionDialogue]` patches the retail English companion banter banks (Atreus, Freya, Brok, Angrboda, Sindri, Ingrid, Thrud, Thor) with subtle near-field gain (`AtreusNearGainDb=2.0`, `FreyaNearGainDb=2.5`, `OtherCompanionsNearGainDb=2.5`, fading to `0 dB` by 12 m) and tight directional near-field spread/blend (`NearField=1`) so close companions stay clear without collapsing 3D directionality.
    - Subtle `DialogueCenterGainDb=1.0` + `CenterDialogueLevelerDb=2.0` keeps close companion dialogue clear without collapsing 3D directionality, while `CenterToLR=0.0` keeps L/R satellites clean.
-6. **Overhead Presence & Smooth Panning:**
-   Applies spherical camera-turn smoothing (auto-resetting on recycled object slots) and minimum object radius clamping to prevent ultra-close sounds from whipping behind Kratos.
+6. **Overhead Presence, Close-Range Front Focus (`CloseFrontFocus=1`) & Smooth Panning:**
+   Gently narrows ultra-close front-hemisphere dynamic objects (`r < 2.2 m`, `|az| < 90°`) toward `FL/FR` on Home Theater so Kratos's close-up weapon swings (like the dodge-back Blades attack) stay on the front stage instead of Wwise's stereo spread throwing them into your side/rear surrounds, while leaving all side/rear and distant world sounds untouched (disabled on `[Headphones]`). Also applies spherical camera-turn smoothing and minimum object radius clamping.
 
 ## Installation
 
-1. Download **`GoWRAudioFix-v2.10.zip`** from the [Releases](../../releases) page.
+1. Download **`GoWRAudioFix-v2.11.zip`** from the [Releases](../../releases) page.
 2. Extract `version.dll` and `GoWRAudioFix.ini` into your God of War Ragnarök folder (next to `GoWR.exe`), e.g.:
    `...\steamapps\common\God of War Ragnarok\`
 3. Enable **Dolby Atmos for Home Theater** or **Dolby Atmos for Headphones** in Windows Sound settings.

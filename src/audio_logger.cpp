@@ -37,6 +37,7 @@ enum class DialogueBusMode { Game = 0, Front3 = 1, Center = 2 };
 
 struct AudioProfile {
     bool  elevationLift;
+    bool  closeFrontFocus;
     bool  smoothTurns;
     bool  softLimiter;
     float bedGainDb;
@@ -65,6 +66,7 @@ AudioProfile g_hpProfile{};
 bool g_logEnabled = true;
 bool g_fixHomeTheaterDyn = true;
 bool g_elevationLift = true;
+bool g_closeFrontFocus = true;
 bool g_smoothTurns = true;
 bool g_softLimiter = true;
 float g_bedGainDb = 6.0f;
@@ -149,6 +151,7 @@ void ApplyProfile(bool headphones)
     const AudioProfile& p = headphones ? g_hpProfile : g_htProfile;
     g_activeHeadphones = headphones;
     g_elevationLift    = p.elevationLift;
+    g_closeFrontFocus  = p.closeFrontFocus;
     g_smoothTurns      = p.smoothTurns;
     g_softLimiter      = p.softLimiter;
     g_bedGainDb        = p.bedGainDb;
@@ -186,8 +189,9 @@ void LogInitPath(HMODULE self)
     g_fixHomeTheaterDyn         = GetPrivateProfileIntW(L"Audio", L"FixHomeTheaterDynamicObjects", 1, g_iniPath) != 0;
 
     // Home Theater profile ([Audio] section)
-    g_htProfile.elevationLift = GetPrivateProfileIntW(L"Audio", L"ElevationLift", 1, g_iniPath) != 0;
-    g_htProfile.smoothTurns   = GetPrivateProfileIntW(L"Audio", L"SmoothTurns", 1, g_iniPath) != 0;
+    g_htProfile.elevationLift   = GetPrivateProfileIntW(L"Audio", L"ElevationLift", 1, g_iniPath) != 0;
+    g_htProfile.closeFrontFocus = GetPrivateProfileIntW(L"Audio", L"CloseFrontFocus", 1, g_iniPath) != 0;
+    g_htProfile.smoothTurns     = GetPrivateProfileIntW(L"Audio", L"SmoothTurns", 1, g_iniPath) != 0;
     g_htProfile.softLimiter   = GetPrivateProfileIntW(L"Audio", L"SoftLimiter", 1, g_iniPath) != 0;
     g_htProfile.bedGainDb     = IniFloat(L"Audio", L"SpatialBedGainDb",       3.0f, -12.0f, 24.0f);
     g_htProfile.fcGainDb      = IniFloat(L"Audio", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
@@ -205,8 +209,9 @@ void LogInitPath(HMODULE self)
     // Natural spherical elevation (no ceiling warp / pinna coloration), zero LFE bass duplication,
     // zero phantom-center bleed (DAfH renders discrete FC natively), clean binaural headroom,
     // closer natural radius (0.40m), crisp 25ms spherical turn tracking, and companion dialogue lift.
-    g_hpProfile.elevationLift = GetPrivateProfileIntW(L"Headphones", L"ElevationLift", 0, g_iniPath) != 0;
-    g_hpProfile.smoothTurns   = GetPrivateProfileIntW(L"Headphones", L"SmoothTurns", 1, g_iniPath) != 0;
+    g_hpProfile.elevationLift   = GetPrivateProfileIntW(L"Headphones", L"ElevationLift", 0, g_iniPath) != 0;
+    g_hpProfile.closeFrontFocus = GetPrivateProfileIntW(L"Headphones", L"CloseFrontFocus", 0, g_iniPath) != 0;
+    g_hpProfile.smoothTurns     = GetPrivateProfileIntW(L"Headphones", L"SmoothTurns", 1, g_iniPath) != 0;
     g_hpProfile.softLimiter   = GetPrivateProfileIntW(L"Headphones", L"SoftLimiter", 1, g_iniPath) != 0;
     g_hpProfile.bedGainDb     = IniFloat(L"Headphones", L"SpatialBedGainDb",       1.5f, -12.0f, 24.0f);
     g_hpProfile.fcGainDb      = IniFloat(L"Headphones", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
@@ -735,6 +740,33 @@ HRESULT STDMETHODCALLTYPE Hook_Obj_SetPosition(ISpatialAudioObject* self, float 
                     t->elevGain = 1.0f + 0.25f * lift;
                 } else {
                     t->elevGain = 1.0f;
+                }
+
+                // 1b. Home Theater close-range front focus:
+                // Wwise spreads Kratos's ultra-close stereo weapon swings (e.g. dodge-back Blades at r=0.3..1.5m)
+                // out to +/-65..76 deg, which Home Theater Atmos renders mostly into side/rear surrounds.
+                // Smoothly narrow ultra-close front-hemisphere objects (r < 2.2m, |az| < 90 deg) toward FL/FR
+                // while leaving all side/rear sounds and distant world objects (r >= 2.2m) 100% untouched.
+                if (g_closeFrontFocus && r < 2.2f) {
+                    float h2 = std::hypot(outX, outZ);
+                    if (h2 > 1e-4f && outZ < 0.0f) {
+                        float az = std::atan2(outX, -outZ);
+                        float absAz = std::fabs(az);
+                        constexpr float kPiHalf = 1.57079632679f;
+                        constexpr float kKneeAz = 1.30899693900f; // 75 deg
+                        if (absAz < kPiHalf) {
+                            float du = std::clamp((2.2f - r) / 1.2f, 0.0f, 1.0f);
+                            float distW = du * du * (3.0f - 2.0f * du);
+                            float frontW = 1.0f;
+                            if (absAz > kKneeAz) {
+                                float au = std::clamp((kPiHalf - absAz) / (kPiHalf - kKneeAz), 0.0f, 1.0f);
+                                frontW = au * au * (3.0f - 2.0f * au);
+                            }
+                            float newAz = az * (1.0f - 0.45f * distW * frontW);
+                            outX = h2 * std::sin(newAz);
+                            outZ = -h2 * std::cos(newAz);
+                        }
+                    }
                 }
 
                 // 2. Spherical angular smoothing (auto-resets on slot recycling > 75 deg or vol == 0)
@@ -1991,7 +2023,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v2.10 attached to %s ===", exeUtf8);
+    LogLine("=== GoWR Audio Fix & Logger v2.11 attached to %s ===", exeUtf8);
     LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s CameraPanningListener=%d KratosObstructionListener=%d FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             DialogueBusModeName(g_dialogueBusMode), g_cameraPanningListener ? 1 : 0, g_kratosObstructionListener ? 1 : 0,

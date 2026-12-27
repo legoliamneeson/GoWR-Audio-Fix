@@ -1,4 +1,4 @@
-GoWRAudioFix v2.10 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
+GoWRAudioFix v2.11 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
 =================================================================================
 
 What This Mod Fixes
@@ -34,10 +34,12 @@ What This Mod Fixes
      close companion dialogue clear without overpowering 3D directionality or
      L/R satellites (`CenterToLR=0.0`). Set `DialogueBusMode=Center` if you
      prefer locking all dialogue strictly to Center.
-5. Overhead Presence & Smooth Panning:
-   Applies a perceptual elevation lift curve, smooth spherical camera-turn
-   panning, and a 1.0 m minimum object radius to prevent close over-the-shoulder
-   sounds from whipping behind Kratos.
+5. Overhead Presence, Close-Range Front Focus & Smooth Panning:
+   Applies a perceptual elevation lift curve, `CloseFrontFocus=1` (gently
+   narrows ultra-close front-hemisphere weapon swings like dodge-back Blades
+   from +/-65..76 deg back onto FL/FR so they stay on the front stage instead of
+   jumping into side/rear surrounds, while leaving side/rear and distant objects
+   untouched), smooth spherical camera-turn panning, and a 1.0 m minimum radius.
 6. Dolby Atmos for Headphones Mode (Auto-Detected or Manual):
    With `OutputMode=Auto` (default), detects Dolby Atmos for Headphones
    (`maxDyn >= 64` / 8.1.4.4 static bed) and automatically switches to the
