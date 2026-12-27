@@ -124,12 +124,16 @@ U registerObj(Id o,const char* name){
     if(name) for(int i=0;i<63 && name[i];i++) r.name[i]=name[i]<' '?' ':name[i];
     push(r);return reg(o,name);
 }
+bool stabilizeFlameWave(Id o,const float* p,float* out,U count);
 U (*pos)(Id,const float*,BYTE);
 __declspec(noinline) U position(Id o,const float* p,BYTE flags){
-    if(p && (flags&3)) pose({"POS",o,0,0,0,0,flags},p);
     if(!o && p && (flags&3)) captureListener(p,_ReturnAddress()==listenerReturn);
     alignas(16) float adjusted[12]{};
-    return pos(o,(flags&1) && correctPose(o,p,adjusted,1)?adjusted:p,flags);
+    const float* useP=p;
+    if((flags&1) && stabilizeFlameWave(o,p,adjusted,1)) useP=adjusted;
+    else if((flags&1) && correctPose(o,p,adjusted,1)) useP=adjusted;
+    if(useP && (flags&3)) pose({"POS",o,0,0,0,0,flags},useP);
+    return pos(o,useP,flags);
 }
 #include "dialogue_events.h"
 
@@ -142,7 +146,114 @@ const Voice* lookupVoice(U e){
     return it!=end && it->event==e ? it : nullptr;
 }
 
+struct FlameTrack {
+    Id obj, until;
+    bool hasSpawn, locked, hasPred;
+    float spawn[3];
+    float predPose[9];
+    float lockedPose[9];
+};
+FlameTrack flameTracks[16]{};
+
+struct FlameWaveHistory {
+    Id timeMs[2]{};
+    float pose[2][9]{};
+    int count = 0;
+    U lastMode = 2;
+    BYTE lastFlags = 3;
+};
+FlameWaveHistory flameHist{};
+
+bool trackFlameWave(Id o,float* outPred,U* outMode,BYTE* outFlags){
+    if(!o || o==~Id(0)) return false;
+    Id now=GetTickCount64();
+    bool hasPred=false;
+    AcquireSRWLockExclusive(&poseLock);
+    int slot=-1;
+    for(int i=0;i<16;i++){
+        if(flameTracks[i].obj==o){slot=i;break;}
+        if(slot<0 && (!flameTracks[i].obj || now>flameTracks[i].until)) slot=i;
+    }
+    if(slot<0) slot=0;
+    FlameTrack ft{o,now+4000,false,false,false,{},{},{}};
+    if(flameHist.count==2 && now>=flameHist.timeMs[1] && (now-flameHist.timeMs[1])<450){
+        float dx=flameHist.pose[1][6]-flameHist.pose[0][6];
+        float dy=flameHist.pose[1][7]-flameHist.pose[0][7];
+        float dz=flameHist.pose[1][8]-flameHist.pose[0][8];
+        float step2=dx*dx+dy*dy+dz*dz;
+        if(step2>=0.25f && step2<=20.25f){
+            memcpy(ft.predPose,flameHist.pose[1],9*sizeof(float));
+            ft.predPose[6]+=dx; ft.predPose[7]+=dy; ft.predPose[8]+=dz;
+            ft.hasPred=true;
+            hasPred=true;
+            if(outPred) memcpy(outPred,ft.predPose,9*sizeof(float));
+            if(outMode) *outMode=flameHist.lastMode;
+            if(outFlags) *outFlags=flameHist.lastFlags;
+        }
+    }
+    flameTracks[slot]=ft;
+    ReleaseSRWLockExclusive(&poseLock);
+    return hasPred;
+}
+
+bool stabilizeFlameWave(Id o,const float* p,float* out,U count){
+    if(!o || !p || count!=1 || !TryAcquireSRWLockExclusive(&poseLock)) return false;
+    Id now=GetTickCount64();
+    bool changed=false;
+    for(auto& f:flameTracks){
+        if(f.obj!=o) continue;
+        if(now>f.until){f.obj=0;break;}
+        if(!f.hasSpawn){
+            f.spawn[0]=p[6]; f.spawn[1]=p[7]; f.spawn[2]=p[8];
+            f.hasSpawn=true;
+            if(f.hasPred){
+                memcpy(out,f.predPose,9*sizeof(float));
+                changed=true;
+            }
+        }else if(!f.locked){
+            float dx=p[6]-f.spawn[0], dy=p[7]-f.spawn[1], dz=p[8]-f.spawn[2];
+            if(dx*dx+dy*dy+dz*dz > 0.25f){
+                memcpy(f.lockedPose,p,9*sizeof(float));
+                f.locked=true;
+                if(flameHist.count==0 || now<flameHist.timeMs[flameHist.count-1] ||
+                   (now-flameHist.timeMs[flameHist.count-1])>450){
+                    flameHist.timeMs[0]=now;
+                    memcpy(flameHist.pose[0],p,9*sizeof(float));
+                    flameHist.count=1;
+                }else if(flameHist.count==1){
+                    flameHist.timeMs[1]=now;
+                    memcpy(flameHist.pose[1],p,9*sizeof(float));
+                    flameHist.count=2;
+                }else{
+                    flameHist.timeMs[0]=flameHist.timeMs[1];
+                    memcpy(flameHist.pose[0],flameHist.pose[1],9*sizeof(float));
+                    flameHist.timeMs[1]=now;
+                    memcpy(flameHist.pose[1],p,9*sizeof(float));
+                }
+            }else if(f.hasPred){
+                memcpy(out,f.predPose,9*sizeof(float));
+                changed=true;
+            }
+        }else{
+            memcpy(out,f.lockedPose,9*sizeof(float));
+            changed=true;
+        }
+        break;
+    }
+    ReleaseSRWLockExclusive(&poseLock);
+    return changed;
+}
+
+using Positions=U(*)(Id,const float*,unsigned short,U,BYTE);
+Positions positions;
+
 U event(U e,Id o,U mask,Id cb,Id cookie,Id sources,U play){
+    if(e==17441575u){
+        alignas(16) float pred[12]{};
+        U pMode=2; BYTE pFlags=3;
+        if(trackFlameWave(o,pred,&pMode,&pFlags) && positions)
+            positions(o,pred,1,pMode,pFlags);
+    }
     const Voice* voice=lookupVoice(e);
     U id=post(e,o,mask,cb,cookie,sources,play);
     bool boy=voice && std::binary_search(atreusEvents,atreusEvents+_countof(atreusEvents),e);
@@ -189,13 +300,17 @@ U multiple(Id o,Id listener,const float* p,U n){
         push({"MULTI",o,listener,p[7*i],p[7*i+1],float(n),i},120);
     return multi(o,listener,p,n);
 }
-using Positions=U(*)(Id,const float*,unsigned short,U,BYTE);
-Positions positions;
 U manyPos(Id o,const float* p,unsigned short n,U mode,BYTE flags){
-    if(p && enabled) for(unsigned j=0;j<std::min<unsigned>(4,n);j++)
-        pose({j?"POS_EXTRA":"POS_FIRST",o,mode,0,0,0,n},p+9*j,j);
     alignas(16) float adjusted[12]{};
-    return positions(o,correctPose(o,p,adjusted,n)?adjusted:p,n,mode,flags);
+    const float* useP=p;
+    if(stabilizeFlameWave(o,p,adjusted,n)){
+        useP=adjusted;
+        flameHist.lastMode=mode;
+        flameHist.lastFlags=flags;
+    }else if(correctPose(o,p,adjusted,n)) useP=adjusted;
+    if(useP && enabled) for(unsigned j=0;j<std::min<unsigned>(4,n);j++)
+        pose({j?"POS_EXTRA":"POS_FIRST",o,mode,0,0,0,n},useP+9*j,j);
+    return positions(o,useP,n,mode,flags);
 }
 
 // Only whole position-independent instructions from the inspected prologues.
@@ -275,12 +390,12 @@ void start(HMODULE module){
 #define TRACE_HOOK(addr,original,wrapper,bytes) LogLine("[Dialogue] %s %s",#wrapper,attach(base,addr,bytes,original,wrapper)?"OK":"SKIPPED")
     if(traceOn){
         TRACE_HOOK(0x1740bf0,reg,registerObj,"\x48\x89\x6c\x24\x18\x57\x48\x83\xec\x20\x48\x8b\xfa\x48\x8b\xe9");
-        TRACE_HOOK(0x1748d00,positions,manyPos,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x20\x57\x41\x56\x41\x57\x48\x81\xec\xd0\x00\x00\x00");
         TRACE_HOOK(0x17453e0,obs,obstruction,"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x50\xf3\x0f\x11\x54\x24\x70");
         TRACE_HOOK(0x1745520,multi,multiple,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x56\x57\x41\x56\x48\x83\xec\x30");
     }
-    if(traceOn || nearField){
+    if(traceOn || nearField || compActive){
         TRACE_HOOK(0x1740d60,pos,position,"\x48\x89\x5c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xec\x40");
+        TRACE_HOOK(0x1748d00,positions,manyPos,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x20\x57\x41\x56\x41\x57\x48\x81\xec\xd0\x00\x00\x00");
         TRACE_HOOK(0x1748600,rtpc,parameter,"\x40\x55\x56\x41\x56\x48\x83\xec\x40\x0f\x29\x74\x24\x30\x41\x8b\xf1");
     }
     if(!memcmp(base+0x642e60,"\x41\xb0\x03\x48\x8d\x93\x80\x00\x00\x00\x33\xc9\xe8\xef\xde\x0f\x01",17))

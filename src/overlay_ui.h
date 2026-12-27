@@ -476,7 +476,7 @@ DWORD WINAPI UiThread(LPVOID)
     g_hwnd = CreateWindowExW(
         exStyle,
         wc.lpszClassName,
-        L"GoWRAudioFix v2.12 — Live Audio Overlay (F10 to toggle)",
+        L"GoWRAudioFix v2.13 — Live Audio Overlay (F10 to toggle)",
         style,
         sx, sy, winW, winH, nullptr, nullptr, wc.hInstance, nullptr);
     if (!g_hwnd) return 0;

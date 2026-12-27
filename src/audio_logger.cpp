@@ -2038,7 +2038,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v2.12 attached to %s ===", exeUtf8);
+    LogLine("=== GoWR Audio Fix & Logger v2.13 attached to %s ===", exeUtf8);
     LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s CameraPanningListener=%d KratosObstructionListener=%d FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             DialogueBusModeName(g_dialogueBusMode), g_cameraPanningListener ? 1 : 0, g_kratosObstructionListener ? 1 : 0,

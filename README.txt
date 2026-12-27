@@ -1,4 +1,4 @@
-GoWRAudioFix v2.12 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
+GoWRAudioFix v2.13 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
 =================================================================================
 
 What This Mod Fixes
