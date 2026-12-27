@@ -24,6 +24,7 @@ enum ControlId {
 
     ID_CHK_ELEV = 1100,
     ID_CHK_CLOSE_FOCUS,
+    ID_CHK_PCM_SUR,
     ID_CHK_SMOOTH,
     ID_CHK_LIMITER,
     ID_CHK_NEARFIELD,
@@ -152,6 +153,7 @@ void SyncUiFromLive()
     }
     CheckDlgButton(g_hwnd, ID_CHK_ELEV,        g_elevationLift ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(g_hwnd, ID_CHK_CLOSE_FOCUS, g_closeFrontFocus ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(g_hwnd, ID_CHK_PCM_SUR,     g_pcmSurroundBalance ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(g_hwnd, ID_CHK_SMOOTH,      g_smoothTurns ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(g_hwnd, ID_CHK_LIMITER,     g_softLimiter ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(g_hwnd, ID_CHK_NEARFIELD,   diag::nearField ? BST_CHECKED : BST_UNCHECKED);
@@ -167,30 +169,30 @@ void ApplyPreset(int presetId)
 {
     EnterCriticalSection(&g_statLock);
     if (presetId == ID_PRESET_FAITHFUL) {
-        g_elevationLift = false; g_closeFrontFocus = true; g_smoothTurns = true; g_softLimiter = true;
-        g_bedGainDb = 2.0f; g_dynGainDb = 1.5f; g_wasapiGainDb = 2.0f;
-        g_heightGainDb = 0.0f; g_fcGainDb = 0.5f; g_fcLevelerDb = 0.0f;
-        g_lfeExtract = 0.35f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
+        g_elevationLift = false; g_closeFrontFocus = true; g_pcmSurroundBalance = true; g_smoothTurns = true; g_softLimiter = true;
+        g_bedGainDb = 9.0f; g_dynGainDb = 0.0f; g_wasapiGainDb = 0.0f;
+        g_heightGainDb = 1.0f; g_fcGainDb = 1.5f; g_fcLevelerDb = 2.0f;
+        g_lfeExtract = 0.85f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
         diag::nearField = true; diag::pitchMix = 0.45f;
-        diag::boyDb = 1.5f; diag::nearDb = 2.0f; diag::companionDb = 2.0f;
+        diag::boyDb = 2.0f; diag::nearDb = 2.5f; diag::companionDb = 2.5f;
     } else if (presetId == ID_PRESET_BALANCED) {
-        g_elevationLift = true; g_closeFrontFocus = true; g_smoothTurns = true; g_softLimiter = true;
-        g_bedGainDb = 4.0f; g_dynGainDb = 4.5f; g_wasapiGainDb = 2.0f;
-        g_heightGainDb = 1.5f; g_fcGainDb = 1.5f; g_fcLevelerDb = 0.0f;
-        g_lfeExtract = 0.55f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
+        g_elevationLift = true; g_closeFrontFocus = true; g_pcmSurroundBalance = true; g_smoothTurns = true; g_softLimiter = true;
+        g_bedGainDb = 8.0f; g_dynGainDb = 2.0f; g_wasapiGainDb = 0.0f;
+        g_heightGainDb = 1.5f; g_fcGainDb = 2.0f; g_fcLevelerDb = 2.0f;
+        g_lfeExtract = 0.85f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
         diag::nearField = true; diag::pitchMix = 0.45f;
         diag::boyDb = 2.5f; diag::nearDb = 3.0f; diag::companionDb = 3.0f;
     } else if (presetId == ID_PRESET_DIRECTIONAL) {
-        g_elevationLift = true; g_closeFrontFocus = true; g_smoothTurns = true; g_softLimiter = true;
-        g_bedGainDb = 6.0f; g_dynGainDb = 7.5f; g_wasapiGainDb = 1.5f;
-        g_heightGainDb = 2.0f; g_fcGainDb = 2.5f; g_fcLevelerDb = 2.0f;
-        g_lfeExtract = 0.65f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
+        g_elevationLift = true; g_closeFrontFocus = true; g_pcmSurroundBalance = false; g_smoothTurns = true; g_softLimiter = true;
+        g_bedGainDb = 6.0f; g_dynGainDb = 5.0f; g_wasapiGainDb = 0.0f;
+        g_heightGainDb = 2.5f; g_fcGainDb = 3.0f; g_fcLevelerDb = 2.0f;
+        g_lfeExtract = 0.85f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
         diag::nearField = true; diag::pitchMix = 0.45f;
         diag::boyDb = 3.5f; diag::nearDb = 3.5f; diag::companionDb = 3.5f;
     } else if (presetId == ID_PRESET_HEADPHONES) {
-        g_elevationLift = false; g_closeFrontFocus = false; g_smoothTurns = true; g_softLimiter = true;
-        g_bedGainDb = 1.5f; g_dynGainDb = 1.5f; g_wasapiGainDb = 0.5f;
-        g_heightGainDb = 0.0f; g_fcGainDb = 1.0f; g_fcLevelerDb = 0.0f;
+        g_elevationLift = false; g_closeFrontFocus = false; g_pcmSurroundBalance = false; g_smoothTurns = true; g_softLimiter = true;
+        g_bedGainDb = 1.5f; g_dynGainDb = 1.5f; g_wasapiGainDb = 0.0f;
+        g_heightGainDb = 0.0f; g_fcGainDb = 1.5f; g_fcLevelerDb = 0.0f;
         g_lfeExtract = 0.0f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 0.40f;
         diag::nearField = true; diag::pitchMix = 0.45f;
         diag::boyDb = 2.0f; diag::nearDb = 2.5f; diag::companionDb = 2.5f;
@@ -235,6 +237,7 @@ void SaveToIni()
 
     WritePrivateProfileStringW(sec, L"ElevationLift", g_elevationLift ? L"1" : L"0", g_iniPath);
     WritePrivateProfileStringW(sec, L"CloseFrontFocus", g_closeFrontFocus ? L"1" : L"0", g_iniPath);
+    WritePrivateProfileStringW(sec, L"PcmSurroundBalance", g_pcmSurroundBalance ? L"1" : L"0", g_iniPath);
     WritePrivateProfileStringW(sec, L"SmoothTurns", g_smoothTurns ? L"1" : L"0", g_iniPath);
     WritePrivateProfileStringW(sec, L"SoftLimiter", g_softLimiter ? L"1" : L"0", g_iniPath);
     WriteIniFloat(sec, L"SpatialBedGainDb",        g_bedGainDb,     L"%.1f");
@@ -269,17 +272,18 @@ void ReloadFromIni()
     g_dialogueBusMode   = ParseDialogueBusMode(L"Audio", L"DialogueBusMode");
     g_fixHomeTheaterDyn = GetPrivateProfileIntW(L"Audio", L"FixHomeTheaterDynamicObjects", 1, g_iniPath) != 0;
     const wchar_t* sec  = g_activeHeadphones ? L"Headphones" : L"Audio";
-    g_elevationLift     = GetPrivateProfileIntW(sec, L"ElevationLift", g_activeHeadphones ? 0 : 1, g_iniPath) != 0;
-    g_closeFrontFocus   = GetPrivateProfileIntW(sec, L"CloseFrontFocus", g_activeHeadphones ? 0 : 1, g_iniPath) != 0;
-    g_smoothTurns       = GetPrivateProfileIntW(sec, L"SmoothTurns", 1, g_iniPath) != 0;
-    g_softLimiter       = GetPrivateProfileIntW(sec, L"SoftLimiter", 1, g_iniPath) != 0;
-    g_bedGainDb         = IniFloat(sec, L"SpatialBedGainDb",       g_activeHeadphones ? 1.5f : 3.0f, -12.0f, 24.0f);
-    g_fcGainDb          = IniFloat(sec, L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
-    g_fcLevelerDb       = IniFloat(sec, L"CenterDialogueLevelerDb", 0.0f,  0.0f, 12.0f);
-    g_dynGainDb         = IniFloat(sec, L"DynamicObjectGainDb",    g_activeHeadphones ? 1.5f : 3.0f, -12.0f, 24.0f);
-    g_heightGainDb      = IniFloat(sec, L"HeightBedGainDb",        g_activeHeadphones ? 0.0f : 1.0f, -12.0f, 18.0f);
-    g_wasapiGainDb      = IniFloat(sec, L"WasapiStereoGainDb",     g_activeHeadphones ? 0.5f : 2.0f, -24.0f, 12.0f);
-    g_lfeExtract        = IniFloat(sec, L"LfeBassExtract",         g_activeHeadphones ? 0.0f : 0.50f, 0.0f, 2.0f);
+    g_elevationLift      = GetPrivateProfileIntW(sec, L"ElevationLift", g_activeHeadphones ? 0 : 1, g_iniPath) != 0;
+    g_closeFrontFocus    = GetPrivateProfileIntW(sec, L"CloseFrontFocus", g_activeHeadphones ? 0 : 1, g_iniPath) != 0;
+    g_pcmSurroundBalance = GetPrivateProfileIntW(sec, L"PcmSurroundBalance", g_activeHeadphones ? 0 : 1, g_iniPath) != 0;
+    g_smoothTurns        = GetPrivateProfileIntW(sec, L"SmoothTurns", 1, g_iniPath) != 0;
+    g_softLimiter        = GetPrivateProfileIntW(sec, L"SoftLimiter", 1, g_iniPath) != 0;
+    g_bedGainDb          = IniFloat(sec, L"SpatialBedGainDb",       g_activeHeadphones ? 1.5f : 9.0f, -12.0f, 24.0f);
+    g_fcGainDb           = IniFloat(sec, L"DialogueCenterGainDb",   g_activeHeadphones ? 1.0f : 1.5f, -12.0f, 18.0f);
+    g_fcLevelerDb        = IniFloat(sec, L"CenterDialogueLevelerDb", g_activeHeadphones ? 0.0f : 2.0f,  0.0f, 12.0f);
+    g_dynGainDb          = IniFloat(sec, L"DynamicObjectGainDb",    g_activeHeadphones ? 1.5f : 0.0f, -12.0f, 24.0f);
+    g_heightGainDb       = IniFloat(sec, L"HeightBedGainDb",        g_activeHeadphones ? 0.0f : 1.0f, -12.0f, 18.0f);
+    g_wasapiGainDb       = IniFloat(sec, L"WasapiStereoGainDb",     0.0f, -24.0f, 12.0f);
+    g_lfeExtract         = IniFloat(sec, L"LfeBassExtract",         g_activeHeadphones ? 0.0f : 0.85f, 0.0f, 2.0f);
     g_centerToLR        = IniFloat(sec, L"CenterToLR",             0.0f, 0.0f, 1.0f);
     g_frontToCenter     = IniFloat(sec, L"FrontToCenter",          0.0f, 0.0f, 0.85f);
     g_minObjRadius      = IniFloat(sec, L"MinObjectRadius",        g_activeHeadphones ? 0.40f : 1.0f, 0.0f, 5.0f);
@@ -374,11 +378,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             int sel = static_cast<int>(SendDlgItemMessageW(hwnd, ID_CMB_OUTPUT_MODE, CB_GETCURSEL, 0, 0));
             g_outputMode = (sel == 1) ? OutputMode::HomeTheater : (sel == 2 ? OutputMode::Headphones : OutputMode::Auto);
             if (sel == 1 || sel == 2) {
-                EnterCriticalSection(&g_statLock);
-                ApplyProfile(sel == 2);
-                LeaveCriticalSection(&g_statLock);
-                SyncUiFromLive();
-                SetStatusText(sel == 2 ? L"Switched live to [Headphones] profile." : L"Switched live to [Audio] HomeTheater profile.");
+                bool wantHp = (sel == 2);
+                if (wantHp != g_activeHeadphones) {
+                    EnterCriticalSection(&g_statLock);
+                    ApplyProfile(wantHp);
+                    LeaveCriticalSection(&g_statLock);
+                    SyncUiFromLive();
+                    SetStatusText(wantHp ? L"Switched live to [Headphones] profile." : L"Switched live to [Audio] HomeTheater profile.");
+                } else {
+                    SetStatusText(wantHp ? L"OutputMode locked to Headphones (kept current sliders)." : L"OutputMode locked to HomeTheater (kept current sliders).");
+                }
             } else {
                 SetStatusText(L"OutputMode set to Auto (save & restart to re-detect endpoint).");
             }
@@ -407,6 +416,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         bool checked = IsDlgButtonChecked(hwnd, id) == BST_CHECKED;
         if (id == ID_CHK_ELEV)        { g_elevationLift = checked; return 0; }
         if (id == ID_CHK_CLOSE_FOCUS) { g_closeFrontFocus = checked; return 0; }
+        if (id == ID_CHK_PCM_SUR)     { g_pcmSurroundBalance = checked; return 0; }
         if (id == ID_CHK_SMOOTH)      { g_smoothTurns = checked; return 0; }
         if (id == ID_CHK_LIMITER)     { g_softLimiter = checked; return 0; }
         if (id == ID_CHK_NEARFIELD)   { diag::nearField = checked; return 0; }
@@ -440,7 +450,7 @@ DWORD WINAPI UiThread(LPVOID)
     float resScale = (screenH > 0) ? (static_cast<float>(screenH) / 1080.0f) : 1.0f;
     float uiScale = std::max(dpiScale, resScale * 0.90f);
     constexpr int kBaseW = 540;
-    constexpr int kBaseH = 682;
+    constexpr int kBaseH = 706;
     if (screenH > 0) {
         float maxScale = (static_cast<float>(screenH) * 0.88f) / static_cast<float>(kBaseH + 40);
         if (uiScale > maxScale) uiScale = maxScale;
@@ -476,7 +486,7 @@ DWORD WINAPI UiThread(LPVOID)
     g_hwnd = CreateWindowExW(
         exStyle,
         wc.lpszClassName,
-        L"GoWRAudioFix v2.13 — Live Audio Overlay (F10 to toggle)",
+        L"GoWRAudioFix v2.14 — Live Audio Overlay (F10 to toggle)",
         style,
         sx, sy, winW, winH, nullptr, nullptr, wc.hInstance, nullptr);
     if (!g_hwnd) return 0;
@@ -531,17 +541,19 @@ DWORD WINAPI UiThread(LPVOID)
     makeCtrl(L"BUTTON", L"Elevation Lift (+2dB overhead)", BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_ELEV);
     makeCtrl(L"BUTTON", L"Close Front Focus (Blades)",     BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_CLOSE_FOCUS);
     y += 23;
-    makeCtrl(L"BUTTON", L"Smooth Camera Turns",            BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_SMOOTH);
-    makeCtrl(L"BUTTON", L"Soft Peak Limiter",              BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_LIMITER);
+    makeCtrl(L"BUTTON", L"PCM Surround Balance (SL/BR)",   BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_PCM_SUR);
+    makeCtrl(L"BUTTON", L"Smooth Camera Turns",            BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_SMOOTH);
     y += 23;
-    makeCtrl(L"BUTTON", L"Companion NearField",            BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_NEARFIELD);
-    makeCtrl(L"BUTTON", L"Camera Panning Listener",        BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_CAM_PAN);
+    makeCtrl(L"BUTTON", L"Soft Peak Limiter",              BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_LIMITER);
+    makeCtrl(L"BUTTON", L"Companion NearField",            BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_NEARFIELD);
     y += 23;
-    makeCtrl(L"BUTTON", L"Kratos Obstruction (No Muffle)", BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_KRATOS_OBS);
-    makeCtrl(L"BUTTON", L"Fix HomeTheater Dyn Objects*",   BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_FIX_HT_DYN);
+    makeCtrl(L"BUTTON", L"Camera Panning Listener",        BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_CAM_PAN);
+    makeCtrl(L"BUTTON", L"Kratos Obstruction (No Muffle)", BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_KRATOS_OBS);
     y += 23;
-    makeCtrl(L"BUTTON", L"Write GoWRAudioLog.log",         BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_LOGFILE);
-    makeCtrl(L"BUTTON", L"Dialogue TSV Diagnostics*",      BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_DIAG_TSV);
+    makeCtrl(L"BUTTON", L"Fix HomeTheater Dyn Objects*",   BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_FIX_HT_DYN);
+    makeCtrl(L"BUTTON", L"Write GoWRAudioLog.log",         BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_LOGFILE);
+    y += 23;
+    makeCtrl(L"BUTTON", L"Dialogue TSV Diagnostics*",      BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_DIAG_TSV);
     y += 28;
 
     makeCtrl(L"BUTTON", L"Save to GoWRAudioFix.ini", BS_PUSHBUTTON,  14, y, 210, 30, ID_BTN_SAVE, true);

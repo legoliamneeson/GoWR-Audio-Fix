@@ -31,9 +31,15 @@ Runtime `version.dll` proxy for **God of War Ragnarök (PC)** that fixes Dolby A
 8. **Blades Flame Wave (`Triangle + R1`) Emitter Position Stabilizer:**
    Stabilizes `GoWR.exe`'s Flame Wave (`ev=17441575`) fire-eruption emitters by locking each burst to its true world coordinate (eliminating the engine's 1.2–1.8 m mid-flight attenuation-offset slide and end-of-life snap) and pre-positioning subsequent bursts along the wave's travel vector so they don't spawn at Kratos for 90 ms before jumping outward.
 
+9. **7.1 PCM-Calibrated Atmos Mix, Surround Bed Fix (`PcmSurroundBalance=1`), Impact-Gated LFE, & Universal All-NPC Dialogue Fix:**
+   - Fixes `GoWR`'s Wwise 5.1→7.1.4 surround bed inversion (`BL/BR` was `+9 dB` louder than `SL/SR` in Atmos vs. `SL/SR` `+8 dB` louder than `BL/BR` in 7.1 PCM) via power-preserving `PcmSurroundBalance=1`.
+   - Calibrates the 7.1.4 bed (`+9.0 dB`), dynamic objects (`0.0 dB`), WASAPI music (`0.0 dB`), center (`+1.5 dB` + `+2.0 dB` leveler), and impact-gated LFE (`0.85`, silent during quiet wind and punchy on hits) directly against 7.1 PCM measurements with zero clipping.
+   - Clamps raw world coordinates (`r ≤ 20 m`, `el ≥ -0.25` on Home Theater) passed to `ISpatialAudioObject::SetPosition` to eliminate `179°` below-floor azimuth snaps into rear speakers.
+   - Universally patches Wwise's shared NPC dialogue `Attenuation 626536804` across **every** loaded dialogue bank in the entire game (all NPCs, story scenes, side quests, all languages) while keeping `0 m` neutral for Mimir.
+
 ## Installation
 
-1. Download **`GoWRAudioFix-v2.13.zip`** from the [Releases](../../releases) page.
+1. Download **`GoWRAudioFix-v2.14.zip`** from the [Releases](../../releases) page.
 2. Extract `version.dll` and `GoWRAudioFix.ini` into your God of War Ragnarök folder (next to `GoWR.exe`), e.g.:
    `...\steamapps\common\God of War Ragnarok\`
 3. Enable **Dolby Atmos for Home Theater** or **Dolby Atmos for Headphones** in Windows Sound settings.

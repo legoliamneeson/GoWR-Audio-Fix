@@ -187,29 +187,131 @@ bool adjustBank(BYTE* p,U size,const SpatialBank& b,U capacity){
     return true;
 }
 
+// Universal v140 NPC dialogue bank patcher: patches shared Attenuation 626536804
+// in ANY loaded soundbank (all NPCs, story scenes, side quests, all languages)
+// while keeping 0..0.8m neutral so Mimir on Kratos's belt never gets over-boosted.
+bool findGenericAtten626(const BYTE* p,U size,U* outHircOff,U* outAttenOff){
+    if(!p || size<64 || memcmp(p,"BKHD",4) || readWord(p+8)!=140) return false;
+    U off=0;
+    while(off+8<=size){
+        U csz=readWord(p+off+4);
+        if(off+8+csz>size) break;
+        if(memcmp(p+off,"HIRC",4)==0 && csz>=12){
+            U count=readWord(p+off+8);
+            U cur=off+12, end=off+8+csz;
+            for(U i=0;i<count && cur+5<=end;i++){
+                BYTE type=p[cur];
+                U olen=readWord(p+cur+1);
+                if(cur+5+olen>end) break;
+                if(type==14 && olen==106 && readWord(p+cur+5)==626536804u &&
+                   p[cur+16]==255 && p[cur+18]==2 && p[cur+109]==0 && p[cur+110]==0){
+                    *outHircOff=off;
+                    *outAttenOff=cur;
+                    return true;
+                }
+                cur+=5+olen;
+            }
+            break;
+        }
+        off+=8+csz;
+    }
+    return false;
+}
+
+U genericExtraBytes(){
+    return (nearField?spreadBytes:0)+(companionDb>0?dryExtra+51:0);
+}
+
+bool patchGenericAtten626(BYTE* dst,const BYTE* src,U size,U hircOff,U attenOff,U extra){
+    const BYTE* orig=src+attenOff;
+    BYTE patched[cloneBytes+dryExtra+51]{};
+    memcpy(patched,orig,109);
+    U grow=companionDb>0?dryExtra:0;
+    U length=111+grow+(nearField?spreadBytes:0);
+    putU(patched+1,length-5);
+    putU(patched+5,626536804u);
+    if(grow){
+        memmove(patched+70+grow,patched+70,39);
+        patched[20]=17;
+        // 0m stays +0 dB so Mimir at Kratos's belt stays natural; ramps up for 1.5..8m NPCs.
+        constexpr float dist[]={0,0.8f,2,3,5,8,12,16,20,24,28,32,36,40,44};
+        constexpr float boosts[]={0.0f,1.0f,4.5f,4.5f,4.0f,2.5f};
+        for(U i=0;i<15;i++){
+            float d=dist[i];
+            float origVal=d<=3?0.f:-0.369042665f*std::sin((d-3)*1.570796327f/47);
+            float boost=i<6?boosts[i]*companionDb/4.5f:0.f;
+            float value=(1+origVal)*std::pow(10.f,boost/20.f)-1;
+            BYTE* pt=patched+22+i*12;
+            putFloat(pt,d);putFloat(pt+4,value);putU(pt+8,4);
+        }
+        memcpy(patched+22+15*12,orig+22+2*12,24);
+    }
+    if(nearField){
+        patched[16]=2;
+        patched[18]=3;
+        patched[110+grow]=5;
+        constexpr float distances[]={0,.5f,1.5f,3,300};
+        constexpr float spread[]={20,12,5,0,0};
+        for(U j=0;j<5;j++){
+            BYTE* pt=patched+112+grow+j*12;
+            putFloat(pt,distances[j]);putFloat(pt+4,spread[j]);putU(pt+8,4);
+        }
+    }
+    if(grow){
+        patched[13]=patched[18]++;
+        memcpy(patched+length-2,orig+19,51);
+        length+=51;
+        putU(patched+1,length-5);
+    }
+    if(length-111!=extra) return false;
+    memcpy(dst,src,attenOff);
+    memcpy(dst+attenOff,patched,length);
+    memcpy(dst+attenOff+length,src+attenOff+111,size-(attenOff+111));
+    putU(dst+hircOff+4,readWord(src+hircOff+4)+extra);
+    return true;
+}
+
 // Wwise unloads a memory view by its address. Keep immutable, aligned copies
 // alive for asynchronous callbacks and translate the original pointer on unload.
 // Cache only exact verified bank images. Bounded process lifetime storage.
-struct BankView {const BYTE* original; U id; BYTE* copy;};
-BankView views[128]{};
+struct BankView {const BYTE* original; U id; BYTE* copy; U outSize;};
+BankView views[2048]{};
 SRWLOCK viewLock=SRWLOCK_INIT;
-const BYTE* translate(const BYTE* p,U id,U size=0,const SpatialBank* b=nullptr){
+const BYTE* translate(const BYTE* p,U id,U size=0,const SpatialBank* b=nullptr,U* outSize=nullptr){
     if(!p) return p;
     AcquireSRWLockExclusive(&viewLock);
     const BYTE* out=p;
     for(auto& v:views){
         if(v.original==p && v.id==id){
-            if(!b || (size==b->size && fingerprint(p,size)==b->checksum)) out=v.copy;
+            if(!b || (size==b->size && fingerprint(p,size)==b->checksum)){
+                out=v.copy;
+                if(outSize) *outSize=v.outSize;
+            }
             break;
         }
         if(!v.original){
-            if(!b || size!=b->size) break;
-            BYTE* copy=(BYTE*)VirtualAlloc(nullptr,size+curveBytes(*b),MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
-            if(!copy) break;
-            memcpy(copy,p,size);
-            if(adjustBank(copy,size,*b,size+curveBytes(*b))){
-                v={p,id,copy};out=copy;
-            }else VirtualFree(copy,0,MEM_RELEASE);
+            if(b){
+                if(size!=b->size) break;
+                U extra=curveBytes(*b);
+                BYTE* copy=(BYTE*)VirtualAlloc(nullptr,size+extra,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+                if(!copy) break;
+                memcpy(copy,p,size);
+                if(adjustBank(copy,size,*b,size+extra)){
+                    v={p,id,copy,size+extra};out=copy;
+                    if(outSize) *outSize=size+extra;
+                }else VirtualFree(copy,0,MEM_RELEASE);
+            }else if(size>=64){
+                U hircOff=0, attenOff=0;
+                U extra=genericExtraBytes();
+                if(extra>0 && findGenericAtten626(p,size,&hircOff,&attenOff)){
+                    BYTE* copy=(BYTE*)VirtualAlloc(nullptr,size+extra,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+                    if(!copy) break;
+                    if(patchGenericAtten626(copy,p,size,hircOff,attenOff,extra)){
+                        v={p,id,copy,size+extra};out=copy;
+                        if(outSize) *outSize=size+extra;
+                    }else VirtualFree(copy,0,MEM_RELEASE);
+                }
+            }
             break;
         }
     }
@@ -224,12 +326,28 @@ U unloadVoiceBank(U id,const BYTE* p,void* cb,void* cookie){
 }
 U loadVoiceBank(const BYTE* data,U size,void* callback,void* cookie,U* result){
     auto b=identify(data,size);
-    if(!b || (!nearField && gainFor(*b)==0)) return bankLoad(data,size,callback,cookie,result);
-    const BYTE* view=translate(data,b->id,size,b);
-    bool applied=view!=data;
-    U status=bankLoad(view,size+(applied?curveBytes(*b):0),callback,cookie,result);
-    Row r{applied?"VOICE_BANK_PATCH":"VOICE_BANK_SKIP",0,b->id,float(status),float(size),applied?gainFor(*b):0.f};
-    strcpy_s(r.name,b->name);push(r);
-    LogLine("[CompanionVoice] %s %s loadResult=%u peakBoost=%.2f dB",r.kind,b->name,status,r.c);
-    return status;
+    if(b){
+        if(!nearField && gainFor(*b)==0) return bankLoad(data,size,callback,cookie,result);
+        U outSz=size;
+        const BYTE* view=translate(data,b->id,size,b,&outSz);
+        bool applied=view!=data;
+        U status=bankLoad(view,applied?outSz:size,callback,cookie,result);
+        Row r{applied?"VOICE_BANK_PATCH":"VOICE_BANK_SKIP",0,b->id,float(status),float(size),applied?gainFor(*b):0.f};
+        strcpy_s(r.name,b->name);push(r);
+        LogLine("[CompanionVoice] %s %s loadResult=%u peakBoost=%.2f dB",r.kind,b->name,status,r.c);
+        return status;
+    }
+    if(data && size>=64 && (nearField || companionDb>0) && memcmp(data,"BKHD",4)==0){
+        U bankId=readWord(data+12);
+        U outSz=size;
+        const BYTE* view=translate(data,bankId,size,nullptr,&outSz);
+        if(view!=data){
+            U status=bankLoad(view,outSz,callback,cookie,result);
+            Row r{"NPC_BANK_PATCH",0,bankId,float(status),float(size),companionDb};
+            push(r);
+            LogLine("[NpcVoice] NPC_BANK_PATCH bankId=%u loadResult=%u peakBoost=%.2f dB",bankId,status,companionDb);
+            return status;
+        }
+    }
+    return bankLoad(data,size,callback,cookie,result);
 }

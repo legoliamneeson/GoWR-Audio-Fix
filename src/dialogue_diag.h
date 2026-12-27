@@ -147,7 +147,7 @@ const Voice* lookupVoice(U e){
 }
 
 struct FlameTrack {
-    Id obj, until;
+    Id obj, spawnMs, until;
     bool hasSpawn, locked, hasPred;
     float spawn[3];
     float predPose[9];
@@ -175,7 +175,7 @@ bool trackFlameWave(Id o,float* outPred,U* outMode,BYTE* outFlags){
         if(slot<0 && (!flameTracks[i].obj || now>flameTracks[i].until)) slot=i;
     }
     if(slot<0) slot=0;
-    FlameTrack ft{o,now+4000,false,false,false,{},{},{}};
+    FlameTrack ft{o,now,now+1500,false,false,false,{},{},{}};
     if(flameHist.count==2 && now>=flameHist.timeMs[1] && (now-flameHist.timeMs[1])<450){
         float dx=flameHist.pose[1][6]-flameHist.pose[0][6];
         float dy=flameHist.pose[1][7]-flameHist.pose[0][7];
@@ -211,8 +211,14 @@ bool stabilizeFlameWave(Id o,const float* p,float* out,U count){
                 changed=true;
             }
         }else if(!f.locked){
+            // Only lock true Flame Wave bursts that leap > 1.0m within 220ms of spawn;
+            // never pin walking/attached blade-fire emitters that slowly drift with Kratos.
+            if(now > f.spawnMs + 220){
+                f.obj=0;
+                break;
+            }
             float dx=p[6]-f.spawn[0], dy=p[7]-f.spawn[1], dz=p[8]-f.spawn[2];
-            if(dx*dx+dy*dy+dz*dz > 0.25f){
+            if(dx*dx+dy*dy+dz*dz > 1.0f){
                 memcpy(f.lockedPose,p,9*sizeof(float));
                 f.locked=true;
                 if(flameHist.count==0 || now<flameHist.timeMs[flameHist.count-1] ||

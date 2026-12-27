@@ -38,6 +38,7 @@ enum class DialogueBusMode { Game = 0, Front3 = 1, Center = 2 };
 struct AudioProfile {
     bool  elevationLift;
     bool  closeFrontFocus;
+    bool  pcmSurroundBalance;
     bool  smoothTurns;
     bool  softLimiter;
     float bedGainDb;
@@ -67,6 +68,7 @@ bool g_logEnabled = true;
 bool g_fixHomeTheaterDyn = true;
 bool g_elevationLift = true;
 bool g_closeFrontFocus = true;
+bool g_pcmSurroundBalance = true;
 bool g_smoothTurns = true;
 bool g_softLimiter = true;
 float g_bedGainDb = 6.0f;
@@ -88,6 +90,7 @@ float g_minObjRadius = 1.0f;
 float g_smoothTauSec = 0.075f;
 float g_lfeLp1 = 0.0f;
 float g_lfeLp2 = 0.0f;
+float g_lfeEnv = 0.0f;
 float g_fcEnv = 0.0f;
 float g_fcLevelerGain = 1.0f;
 float g_frontCorr = 0.0f;
@@ -150,9 +153,10 @@ void ApplyProfile(bool headphones)
 {
     const AudioProfile& p = headphones ? g_hpProfile : g_htProfile;
     g_activeHeadphones = headphones;
-    g_elevationLift    = p.elevationLift;
-    g_closeFrontFocus  = p.closeFrontFocus;
-    g_smoothTurns      = p.smoothTurns;
+    g_elevationLift      = p.elevationLift;
+    g_closeFrontFocus    = p.closeFrontFocus;
+    g_pcmSurroundBalance = p.pcmSurroundBalance;
+    g_smoothTurns        = p.smoothTurns;
     g_softLimiter      = p.softLimiter;
     g_bedGainDb        = p.bedGainDb;
     g_fcGainDb         = p.fcGainDb;
@@ -188,42 +192,44 @@ void LogInitPath(HMODULE self)
     g_kratosObstructionListener = GetPrivateProfileIntW(L"Audio", L"KratosObstructionListener", 1, g_iniPath) != 0;
     g_fixHomeTheaterDyn         = GetPrivateProfileIntW(L"Audio", L"FixHomeTheaterDynamicObjects", 1, g_iniPath) != 0;
 
-    // Home Theater profile ([Audio] section)
-    g_htProfile.elevationLift   = GetPrivateProfileIntW(L"Audio", L"ElevationLift", 1, g_iniPath) != 0;
-    g_htProfile.closeFrontFocus = GetPrivateProfileIntW(L"Audio", L"CloseFrontFocus", 1, g_iniPath) != 0;
-    g_htProfile.smoothTurns     = GetPrivateProfileIntW(L"Audio", L"SmoothTurns", 1, g_iniPath) != 0;
-    g_htProfile.softLimiter   = GetPrivateProfileIntW(L"Audio", L"SoftLimiter", 1, g_iniPath) != 0;
-    g_htProfile.bedGainDb     = IniFloat(L"Audio", L"SpatialBedGainDb",       3.0f, -12.0f, 24.0f);
-    g_htProfile.fcGainDb      = IniFloat(L"Audio", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
-    g_htProfile.fcLevelerDb   = IniFloat(L"Audio", L"CenterDialogueLevelerDb", 0.0f,  0.0f, 12.0f);
-    g_htProfile.dynGainDb     = IniFloat(L"Audio", L"DynamicObjectGainDb",    3.0f, -12.0f, 24.0f);
-    g_htProfile.heightGainDb  = IniFloat(L"Audio", L"HeightBedGainDb",        1.0f, -12.0f, 18.0f);
-    g_htProfile.wasapiGainDb  = IniFloat(L"Audio", L"WasapiStereoGainDb",     2.0f, -24.0f, 12.0f);
-    g_htProfile.lfeExtract    = IniFloat(L"Audio", L"LfeBassExtract",         0.50f,  0.0f,  2.0f);
-    g_htProfile.centerToLR    = IniFloat(L"Audio", L"CenterToLR",             0.0f,   0.0f,  1.0f);
-    g_htProfile.frontToCenter = IniFloat(L"Audio", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
-    g_htProfile.minObjRadius  = IniFloat(L"Audio", L"MinObjectRadius",        1.0f,   0.0f,  5.0f);
-    g_htProfile.smoothTauSec  = 0.025f;
+    // Home Theater profile ([Audio] section) — calibrated directly against 7.1 PCM measurements
+    g_htProfile.elevationLift      = GetPrivateProfileIntW(L"Audio", L"ElevationLift", 1, g_iniPath) != 0;
+    g_htProfile.closeFrontFocus    = GetPrivateProfileIntW(L"Audio", L"CloseFrontFocus", 1, g_iniPath) != 0;
+    g_htProfile.pcmSurroundBalance = GetPrivateProfileIntW(L"Audio", L"PcmSurroundBalance", 1, g_iniPath) != 0;
+    g_htProfile.smoothTurns        = GetPrivateProfileIntW(L"Audio", L"SmoothTurns", 1, g_iniPath) != 0;
+    g_htProfile.softLimiter        = GetPrivateProfileIntW(L"Audio", L"SoftLimiter", 1, g_iniPath) != 0;
+    g_htProfile.bedGainDb          = IniFloat(L"Audio", L"SpatialBedGainDb",       9.0f, -12.0f, 24.0f);
+    g_htProfile.fcGainDb           = IniFloat(L"Audio", L"DialogueCenterGainDb",   1.5f, -12.0f, 18.0f);
+    g_htProfile.fcLevelerDb        = IniFloat(L"Audio", L"CenterDialogueLevelerDb", 2.0f,  0.0f, 12.0f);
+    g_htProfile.dynGainDb          = IniFloat(L"Audio", L"DynamicObjectGainDb",    0.0f, -12.0f, 24.0f);
+    g_htProfile.heightGainDb       = IniFloat(L"Audio", L"HeightBedGainDb",        1.0f, -12.0f, 18.0f);
+    g_htProfile.wasapiGainDb       = IniFloat(L"Audio", L"WasapiStereoGainDb",     0.0f, -24.0f, 12.0f);
+    g_htProfile.lfeExtract         = IniFloat(L"Audio", L"LfeBassExtract",         0.85f,  0.0f,  2.0f);
+    g_htProfile.centerToLR         = IniFloat(L"Audio", L"CenterToLR",             0.0f,   0.0f,  1.0f);
+    g_htProfile.frontToCenter      = IniFloat(L"Audio", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
+    g_htProfile.minObjRadius       = IniFloat(L"Audio", L"MinObjectRadius",        1.0f,   0.0f,  5.0f);
+    g_htProfile.smoothTauSec       = 0.025f;
 
     // Dolby Atmos for Headphones profile ([Headphones] section):
     // Natural spherical elevation (no ceiling warp / pinna coloration), zero LFE bass duplication,
     // zero phantom-center bleed (DAfH renders discrete FC natively), clean binaural headroom,
     // closer natural radius (0.40m), crisp 25ms spherical turn tracking, and companion dialogue lift.
-    g_hpProfile.elevationLift   = GetPrivateProfileIntW(L"Headphones", L"ElevationLift", 0, g_iniPath) != 0;
-    g_hpProfile.closeFrontFocus = GetPrivateProfileIntW(L"Headphones", L"CloseFrontFocus", 0, g_iniPath) != 0;
-    g_hpProfile.smoothTurns     = GetPrivateProfileIntW(L"Headphones", L"SmoothTurns", 1, g_iniPath) != 0;
-    g_hpProfile.softLimiter   = GetPrivateProfileIntW(L"Headphones", L"SoftLimiter", 1, g_iniPath) != 0;
-    g_hpProfile.bedGainDb     = IniFloat(L"Headphones", L"SpatialBedGainDb",       1.5f, -12.0f, 24.0f);
-    g_hpProfile.fcGainDb      = IniFloat(L"Headphones", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
-    g_hpProfile.fcLevelerDb   = IniFloat(L"Headphones", L"CenterDialogueLevelerDb", 0.0f,  0.0f, 12.0f);
-    g_hpProfile.dynGainDb     = IniFloat(L"Headphones", L"DynamicObjectGainDb",    1.5f, -12.0f, 24.0f);
-    g_hpProfile.heightGainDb  = IniFloat(L"Headphones", L"HeightBedGainDb",        0.0f, -12.0f, 18.0f);
-    g_hpProfile.wasapiGainDb  = IniFloat(L"Headphones", L"WasapiStereoGainDb",     0.5f, -24.0f, 12.0f);
-    g_hpProfile.lfeExtract    = IniFloat(L"Headphones", L"LfeBassExtract",         0.0f,   0.0f,  2.0f);
-    g_hpProfile.centerToLR    = IniFloat(L"Headphones", L"CenterToLR",             0.0f,   0.0f,  1.0f);
-    g_hpProfile.frontToCenter = IniFloat(L"Headphones", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
-    g_hpProfile.minObjRadius  = IniFloat(L"Headphones", L"MinObjectRadius",        0.40f,  0.0f,  5.0f);
-    g_hpProfile.smoothTauSec  = 0.025f;
+    g_hpProfile.elevationLift      = GetPrivateProfileIntW(L"Headphones", L"ElevationLift", 0, g_iniPath) != 0;
+    g_hpProfile.closeFrontFocus    = GetPrivateProfileIntW(L"Headphones", L"CloseFrontFocus", 0, g_iniPath) != 0;
+    g_hpProfile.pcmSurroundBalance = GetPrivateProfileIntW(L"Headphones", L"PcmSurroundBalance", 0, g_iniPath) != 0;
+    g_hpProfile.smoothTurns        = GetPrivateProfileIntW(L"Headphones", L"SmoothTurns", 1, g_iniPath) != 0;
+    g_hpProfile.softLimiter        = GetPrivateProfileIntW(L"Headphones", L"SoftLimiter", 1, g_iniPath) != 0;
+    g_hpProfile.bedGainDb          = IniFloat(L"Headphones", L"SpatialBedGainDb",       1.5f, -12.0f, 24.0f);
+    g_hpProfile.fcGainDb           = IniFloat(L"Headphones", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
+    g_hpProfile.fcLevelerDb        = IniFloat(L"Headphones", L"CenterDialogueLevelerDb", 0.0f,  0.0f, 12.0f);
+    g_hpProfile.dynGainDb          = IniFloat(L"Headphones", L"DynamicObjectGainDb",    1.5f, -12.0f, 24.0f);
+    g_hpProfile.heightGainDb       = IniFloat(L"Headphones", L"HeightBedGainDb",        0.0f, -12.0f, 18.0f);
+    g_hpProfile.wasapiGainDb       = IniFloat(L"Headphones", L"WasapiStereoGainDb",     0.0f, -24.0f, 12.0f);
+    g_hpProfile.lfeExtract         = IniFloat(L"Headphones", L"LfeBassExtract",         0.0f,   0.0f,  2.0f);
+    g_hpProfile.centerToLR         = IniFloat(L"Headphones", L"CenterToLR",             0.0f,   0.0f,  1.0f);
+    g_hpProfile.frontToCenter      = IniFloat(L"Headphones", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
+    g_hpProfile.minObjRadius       = IniFloat(L"Headphones", L"MinObjectRadius",        0.40f,  0.0f,  5.0f);
+    g_hpProfile.smoothTauSec       = 0.025f;
 
     ApplyProfile(g_outputMode == OutputMode::Headphones);
     g_logEnabled        = GetPrivateProfileIntW(L"Debug", L"LogFile", 0, g_iniPath) != 0;
@@ -527,6 +533,8 @@ struct TelemetryWindow {
     UINT64 bedClipQuanta[kBedChanCount]{};
     UINT64 heightAudibleQuanta = 0;
     float dynPeak = 0.0f;
+    double dynSqSum = 0.0;
+    UINT64 dynSamples = 0;
     float maxBusSumPeak = 0.0f;
     float minBusGain = 1.0f;
     UINT64 dynClipQuanta = 0;
@@ -613,8 +621,11 @@ void FlushTelemetryLocked(const char* reason)
             g_win.bedPeak[8], g_win.bedPeak[9], g_win.bedPeak[10], g_win.bedPeak[11],
             g_win.dynPeak, static_cast<unsigned long long>(g_win.dynClipQuanta),
             g_win.maxBusSumPeak, ToDb(g_win.minBusGain));
-    LogLine("  BedRMS(dB):  LR=%.1f FC=%.1f LFE=%.1f Sur=%.1f Top=%.1f | HeightAudible=%llu/%llu quanta",
-            ToDb(lrRms), ToDb(rms[2]), ToDb(rms[3]), ToDb(surRms), ToDb(topRms),
+    float dynRms = g_win.dynSamples > 0
+        ? static_cast<float>(std::sqrt(g_win.dynSqSum / static_cast<double>(g_win.dynSamples)))
+        : 0.0f;
+    LogLine("  BedRMS(dB):  LR=%.1f FC=%.1f LFE=%.1f Sur=%.1f Top=%.1f Dyn=%.1f | HeightAudible=%llu/%llu quanta",
+            ToDb(lrRms), ToDb(rms[2]), ToDb(rms[3]), ToDb(surRms), ToDb(topRms), ToDb(dynRms),
             static_cast<unsigned long long>(g_win.heightAudibleQuanta),
             static_cast<unsigned long long>(g_win.quanta));
 
@@ -723,6 +734,29 @@ HRESULT STDMETHODCALLTYPE Hook_Obj_SetPosition(ISpatialAudioObject* self, float 
                 t->x = x; t->y = y; t->z = z;
                 t->hasPrevPos = t->hasPos;
                 t->hasPos = true;
+
+                // 0. Dolby Atmos Home Theater coordinate sanity (verified Dolby MAT room bounds):
+                // GoWR passes raw game-world meters (up to 187m!) and extreme negative elevations
+                // (el = -0.98 straight under the floor) directly to ISpatialAudioObject::SetPosition.
+                // Home Theater Atmos has no floor speakers, so below-floor south-pole coordinates
+                // collapse horiz -> 0 and cause 179-deg azimuth snaps into rear speakers.
+                // Clamp el >= -0.25 on Home Theater and cap r <= 20m while preserving exact direction.
+                if (r > 20.0f) {
+                    float sc = 20.0f / r;
+                    outX *= sc; outY *= sc; outZ *= sc;
+                    r = 20.0f;
+                }
+                if (!g_activeHeadphones && el < -0.25f) {
+                    float horiz0 = std::hypot(outX, outZ);
+                    if (horiz0 > 1e-4f) {
+                        constexpr float kMinEl = -0.25f;
+                        float sc = r * std::sqrt(1.0f - kMinEl * kMinEl) / horiz0;
+                        outX *= sc;
+                        outZ *= sc;
+                        outY = r * kMinEl;
+                        el = kMinEl;
+                    }
+                }
 
                 // 1. Perceptual elevation lift (BioShock / CoD 2 curve)
                 float horiz = std::hypot(outX, outZ);
@@ -1155,11 +1189,38 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
         }
     }
 
-    // Pass 2: continuous 80 Hz LPF bass extraction smoothly added to LFE (no hard on/off switching)
+    // Pass 1c: PCM-matched surround bed balance (SL/SR vs BL/BR).
+    // In 7.1 PCM, GoWR puts primary wrap-around ambience in SL/SR (+8 dB louder than BL/BR).
+    // In Dolby Atmos 7.1.4, Wwise's spatial sink inverts this (BL/BR is +9 dB louder than SL/SR).
+    // Power-preservingly shift part of BL/BR forward into SL/SR (0.65^2 + 0.75^2 = 0.985) so the
+    // spatial bed wraps smoothly through Sides first and Rears second, matching 7.1 PCM.
+    if (g_pcmSurroundBalance && bedBufs[4] && bedBufs[5] && bedBufs[6] && bedBufs[7]) {
+        UINT32 n = std::min({ bedCounts[4], bedCounts[5], bedCounts[6], bedCounts[7] });
+        for (UINT32 f = 0; f < n; ++f) {
+            float bl = bedBufs[6][f];
+            float br = bedBufs[7][f];
+            float sl = bedBufs[4][f] + bl * 0.65f;
+            float sr = bedBufs[5][f] + br * 0.65f;
+            bl *= 0.75f;
+            br *= 0.75f;
+            if (g_softLimiter && std::fabs(sl) > 0.95f)
+                sl = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(sl) - 0.95f) * 20.0f), sl);
+            if (g_softLimiter && std::fabs(sr) > 0.95f)
+                sr = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(sr) - 0.95f) * 20.0f), sr);
+            bedBufs[4][f] = sl;
+            bedBufs[5][f] = sr;
+            bedBufs[6][f] = bl;
+            bedBufs[7][f] = br;
+        }
+    }
+
+    // Pass 2: PCM-matched 80 Hz LPF bass extraction with smooth impact gate (silent in quiet wind, punchy on hits)
     if (g_lfeExtract > 0.0f && bedBufs[3] && bedCounts[3] > 0) {
         UINT32 n = bedCounts[3];
         constexpr float alpha = 0.01047198f; // ~80 Hz 1-pole @ 48 kHz (cascaded = 12 dB/oct)
-        float lp1 = g_lfeLp1, lp2 = g_lfeLp2;
+        constexpr float kLfeAtk = 0.0040f;   // ~5 ms attack @ 48 kHz
+        constexpr float kLfeRel = 0.00018f;  // ~115 ms release @ 48 kHz
+        float lp1 = g_lfeLp1, lp2 = g_lfeLp2, lfeEnv = g_lfeEnv;
         for (UINT32 f = 0; f < n; ++f) {
             float s = 0.0f;
             if (bedBufs[0] && f < bedCounts[0]) s += bedBufs[0][f] * 0.5f;
@@ -1170,7 +1231,11 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
             }
             lp1 += alpha * (s - lp1);
             lp2 += alpha * (lp1 - lp2);
-            float v = bedBufs[3][f] + lp2 * g_lfeExtract;
+            float a = std::fabs(lp2);
+            lfeEnv += (a > lfeEnv ? kLfeAtk : kLfeRel) * (a - lfeEnv);
+            float gu = std::clamp((lfeEnv - 0.005f) / 0.013f, 0.0f, 1.0f);
+            float gate = gu * gu * (3.0f - 2.0f * gu);
+            float v = bedBufs[3][f] + lp2 * g_lfeExtract * gate;
             if (g_softLimiter && std::fabs(v) > 0.95f) {
                 v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
             }
@@ -1178,6 +1243,7 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
         }
         g_lfeLp1 = lp1;
         g_lfeLp2 = lp2;
+        g_lfeEnv = lfeEnv;
     }
 
     // Pass 2b: smooth master bus headroom guard (prevents 32-object sum from tripping Windows/Dolby limiter)
@@ -1244,6 +1310,17 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
         if (peak >= 1.0f) g_win.bedClipQuanta[idx]++;
         if (idx >= 8 && peak > 1e-3f) heightAudible = true;
     }
+    for (int d = 0; d < dynBufCount; ++d) {
+        if (!dynBufs[d] || dynCounts[d] == 0) continue;
+        double sq = 0.0;
+        for (UINT32 f = 0; f < dynCounts[d]; ++f) {
+            double s = static_cast<double>(dynBufs[d][f]);
+            sq += s * s;
+        }
+        g_win.dynSqSum += sq;
+        if (dynCounts[d] > 0 && d == 0) g_win.dynSamples += dynCounts[d];
+    }
+    if (dynBufCount == 0 && g_win.lastFrames > 0) g_win.dynSamples += g_win.lastFrames;
     if (heightAudible) g_win.heightAudibleQuanta++;
     g_win.sumActiveDyn += activeDyn;
     if (activeDyn > g_win.peakActiveDyn) g_win.peakActiveDyn = activeDyn;
@@ -1330,6 +1407,8 @@ HRESULT STDMETHODCALLTYPE Hook_SAC_IsFmtSupp(ISpatialAudioClient* self, const WA
     return hr;
 }
 
+bool g_spatialStreamActive = false;
+
 HRESULT STDMETHODCALLTYPE Hook_SAC_Activate(ISpatialAudioClient* self, const PROPVARIANT* params, REFIID riid, void** stream)
 {
     if (params && params->vt == VT_BLOB && params->blob.pBlobData &&
@@ -1389,6 +1468,7 @@ HRESULT STDMETHODCALLTYPE Hook_SAC_Activate(ISpatialAudioClient* self, const PRO
     LogLine("[ISpatialAudioClient::ActivateSpatialAudioStream] RESULT hr=0x%08lX stream=%p",
             static_cast<unsigned long>(hr), (stream ? *stream : nullptr));
     if (SUCCEEDED(hr) && stream && *stream && IsEqualIID(riid, __uuidof(ISpatialAudioObjectRenderStream))) {
+        g_spatialStreamActive = true;
         HookSpatialStream(reinterpret_cast<ISpatialAudioObjectRenderStream*>(*stream));
     }
     return hr;
@@ -1418,7 +1498,9 @@ struct WasapiTrack {
     BYTE* curBuf;
     UINT32 curFrames;
     UINT64 buffers;
+    UINT64 samples;
     float peak[8];
+    double sqSum[8];
     ULONGLONG lastFlushMs;
 };
 WasapiTrack g_wasapi[kMaxWasapiClients]{};
@@ -1473,7 +1555,8 @@ HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFra
             if(diag::enabled && w->rate==48000 && numFrames<=w->curFrames)
                 for(unsigned c=0;c<std::min<UINT32>(2,ch);c++)
                     w->meter[c].read("WASAPI",f+c,numFrames,int(w-g_wasapi),c,0,0,0,false,w->channels);
-            bool applyTrim = std::fabs(g_wasapiGainDb) > 0.01f;
+            bool applyTrim = g_spatialStreamActive && std::fabs(g_wasapiGainDb) > 0.01f;
+            w->samples += numFrames;
             for (UINT32 i = 0; i < numFrames; ++i) {
                 float* frame = f + static_cast<size_t>(i) * w->channels;
                 for (UINT32 c = 0; c < ch; ++c) {
@@ -1485,6 +1568,7 @@ HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFra
                     }
                     float a = std::fabs(v);
                     if (a > w->peak[c]) w->peak[c] = a;
+                    w->sqSum[c] += static_cast<double>(v) * static_cast<double>(v);
                 }
             }
         }
@@ -1499,9 +1583,21 @@ HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFra
                         w->client, w->channels, static_cast<unsigned long long>(w->buffers),
                         w->peak[0], w->peak[1], w->peak[2], w->peak[3],
                         w->peak[4], w->peak[5], w->peak[6], w->peak[7]);
+                if (w->samples > 0 && maxAll > 1e-5f) {
+                    float wrms[8]{};
+                    for (int c = 0; c < 8; ++c)
+                        wrms[c] = static_cast<float>(std::sqrt(w->sqSum[c] / static_cast<double>(w->samples)));
+                    float wLR = 0.5f * (wrms[0] + wrms[1]);
+                    float wSur = 0.25f * (wrms[4] + wrms[5] + wrms[6] + wrms[7]);
+                    LogLine("  WasapiRMS(dB): LR=%.1f FC=%.1f LFE=%.1f Sur=%.1f (BL=%.1f BR=%.1f SL=%.1f SR=%.1f)",
+                            ToDb(wLR), ToDb(wrms[2]), ToDb(wrms[3]), ToDb(wSur),
+                            ToDb(wrms[4]), ToDb(wrms[5]), ToDb(wrms[6]), ToDb(wrms[7]));
+                }
             }
             w->buffers = 0;
+            w->samples = 0;
             memset(w->peak, 0, sizeof(w->peak));
+            memset(w->sqSum, 0, sizeof(w->sqSum));
             w->lastFlushMs = now;
         }
     }
@@ -2038,7 +2134,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v2.13 attached to %s ===", exeUtf8);
+    LogLine("=== GoWR Audio Fix & Logger v2.14 attached to %s ===", exeUtf8);
     LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s CameraPanningListener=%d KratosObstructionListener=%d FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             DialogueBusModeName(g_dialogueBusMode), g_cameraPanningListener ? 1 : 0, g_kratosObstructionListener ? 1 : 0,
