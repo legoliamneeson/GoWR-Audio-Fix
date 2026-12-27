@@ -25,9 +25,12 @@ Runtime `version.dll` proxy for **God of War Ragnarök (PC)** that fixes Dolby A
 6. **Overhead Presence, Close-Range Front Focus (`CloseFrontFocus=1`) & Smooth Panning:**
    Gently narrows ultra-close front-hemisphere dynamic objects (`r < 2.2 m`, `|az| < 90°`) toward `FL/FR` on Home Theater so Kratos's close-up weapon swings (like the dodge-back Blades attack) stay on the front stage instead of Wwise's stereo spread throwing them into your side/rear surrounds, while leaving all side/rear and distant world sounds untouched (disabled on `[Headphones]`). Also applies spherical camera-turn smoothing and minimum object radius clamping.
 
+7. **Built-In Real-Time `F10` Audio Overlay (DPI/4K-Scaled, Zero DX12 Conflicts):**
+   Press **`F10`** anytime in-game to open a dark-mode control panel with instant live presets (**Faithful (PCM)**, **Balanced**, **Directional**, **Headphones**), all 14 sliders, all 10 toggles, `OutputMode` and `DialogueBusMode` dropdowns, and **Save to `GoWRAudioFix.ini`** / **Reload INI**. Runs on its own Win32 UI thread without hooking DX12 `Present`, so it has zero conflicts with DLSS/FSR Frame Generation, HDR, ReShade, or RenoDX. Disable with `[Overlay] Enabled=0`.
+
 ## Installation
 
-1. Download **`GoWRAudioFix-v2.11.zip`** from the [Releases](../../releases) page.
+1. Download **`GoWRAudioFix-v2.12.zip`** from the [Releases](../../releases) page.
 2. Extract `version.dll` and `GoWRAudioFix.ini` into your God of War Ragnarök folder (next to `GoWR.exe`), e.g.:
    `...\steamapps\common\God of War Ragnarok\`
 3. Enable **Dolby Atmos for Home Theater** or **Dolby Atmos for Headphones** in Windows Sound settings.

@@ -195,7 +195,7 @@ void LogInitPath(HMODULE self)
     g_htProfile.softLimiter   = GetPrivateProfileIntW(L"Audio", L"SoftLimiter", 1, g_iniPath) != 0;
     g_htProfile.bedGainDb     = IniFloat(L"Audio", L"SpatialBedGainDb",       3.0f, -12.0f, 24.0f);
     g_htProfile.fcGainDb      = IniFloat(L"Audio", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
-    g_htProfile.fcLevelerDb   = IniFloat(L"Audio", L"CenterDialogueLevelerDb", 2.0f,  0.0f, 12.0f);
+    g_htProfile.fcLevelerDb   = IniFloat(L"Audio", L"CenterDialogueLevelerDb", 0.0f,  0.0f, 12.0f);
     g_htProfile.dynGainDb     = IniFloat(L"Audio", L"DynamicObjectGainDb",    3.0f, -12.0f, 24.0f);
     g_htProfile.heightGainDb  = IniFloat(L"Audio", L"HeightBedGainDb",        1.0f, -12.0f, 18.0f);
     g_htProfile.wasapiGainDb  = IniFloat(L"Audio", L"WasapiStereoGainDb",     2.0f, -24.0f, 12.0f);
@@ -203,7 +203,7 @@ void LogInitPath(HMODULE self)
     g_htProfile.centerToLR    = IniFloat(L"Audio", L"CenterToLR",             0.0f,   0.0f,  1.0f);
     g_htProfile.frontToCenter = IniFloat(L"Audio", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
     g_htProfile.minObjRadius  = IniFloat(L"Audio", L"MinObjectRadius",        1.0f,   0.0f,  5.0f);
-    g_htProfile.smoothTauSec  = 0.075f;
+    g_htProfile.smoothTauSec  = 0.025f;
 
     // Dolby Atmos for Headphones profile ([Headphones] section):
     // Natural spherical elevation (no ceiling warp / pinna coloration), zero LFE bass duplication,
@@ -215,7 +215,7 @@ void LogInitPath(HMODULE self)
     g_hpProfile.softLimiter   = GetPrivateProfileIntW(L"Headphones", L"SoftLimiter", 1, g_iniPath) != 0;
     g_hpProfile.bedGainDb     = IniFloat(L"Headphones", L"SpatialBedGainDb",       1.5f, -12.0f, 24.0f);
     g_hpProfile.fcGainDb      = IniFloat(L"Headphones", L"DialogueCenterGainDb",   1.0f, -12.0f, 18.0f);
-    g_hpProfile.fcLevelerDb   = IniFloat(L"Headphones", L"CenterDialogueLevelerDb", 2.0f,  0.0f, 12.0f);
+    g_hpProfile.fcLevelerDb   = IniFloat(L"Headphones", L"CenterDialogueLevelerDb", 0.0f,  0.0f, 12.0f);
     g_hpProfile.dynGainDb     = IniFloat(L"Headphones", L"DynamicObjectGainDb",    1.5f, -12.0f, 24.0f);
     g_hpProfile.heightGainDb  = IniFloat(L"Headphones", L"HeightBedGainDb",        0.0f, -12.0f, 18.0f);
     g_hpProfile.wasapiGainDb  = IniFloat(L"Headphones", L"WasapiStereoGainDb",     0.5f, -24.0f, 12.0f);
@@ -776,7 +776,8 @@ HRESULT STDMETHODCALLTYPE Hook_Obj_SetPosition(ISpatialAudioObject* self, float 
                     if (g_minObjRadius > 0.0f && sr < g_minObjRadius) sr = g_minObjRadius;
                     float saz = sh > 1e-4f ? std::atan2(outX, -outZ) : t->smoothAz;
                     float sel = std::atan2(outY, sh);
-                    if (!t->hasSmoothPos || t->vol <= 0.0f || jumpDeg > 75.0f) {
+                    bool radialJump = t->hasSmoothPos && std::fabs(sr - t->smoothR) > 1.5f;
+                    if (!t->hasSmoothPos || t->vol <= 0.0f || jumpDeg > 45.0f || radialJump) {
                         t->smoothAz = saz;
                         t->smoothEl = sel;
                         t->smoothR = sr;
@@ -1876,6 +1877,35 @@ bool ResolveAkSetBusConfig(HMODULE mod)
     return patchedApply || patchedInit;
 }
 
+BYTE* g_panPatchAddr = nullptr;
+BYTE* g_obsPatchAddr = nullptr;
+
+void SetListenerPatchesLive(bool camPan, bool kratosObs)
+{
+    g_cameraPanningListener = camPan;
+    g_kratosObstructionListener = kratosObs;
+    if (g_panPatchAddr) {
+        DWORD oldProt = 0;
+        if (VirtualProtect(g_panPatchAddr, 3, PAGE_EXECUTE_READWRITE, &oldProt)) {
+            g_panPatchAddr[0] = 0x0F;
+            g_panPatchAddr[1] = camPan ? 0x28 : 0x59;
+            g_panPatchAddr[2] = 0xCF;
+            VirtualProtect(g_panPatchAddr, 3, oldProt, &oldProt);
+            FlushInstructionCache(GetCurrentProcess(), g_panPatchAddr, 3);
+        }
+    }
+    if (g_obsPatchAddr) {
+        DWORD oldProt = 0;
+        if (VirtualProtect(g_obsPatchAddr, 3, PAGE_EXECUTE_READWRITE, &oldProt)) {
+            g_obsPatchAddr[0] = 0x0F;
+            g_obsPatchAddr[1] = kratosObs ? 0x57 : 0x59;
+            g_obsPatchAddr[2] = kratosObs ? 0xC9 : 0xCF;
+            VirtualProtect(g_obsPatchAddr, 3, oldProt, &oldProt);
+            FlushInstructionCache(GetCurrentProcess(), g_obsPatchAddr, 3);
+        }
+    }
+}
+
 bool PatchListenerPositions(HMODULE mod)
 {
     auto* base = reinterpret_cast<BYTE*>(mod);
@@ -1907,37 +1937,20 @@ bool PatchListenerPositions(HMODULE mod)
         if (len < sizeof(kSig) + 0x70) continue;
         for (size_t i = 0; i + sizeof(kSig) + 0x70 <= len; ++i) {
             if (memcmp(start + i, kSig, sizeof(kSig)) != 0) continue;
-            bool anyApplied = false;
-            if (g_cameraPanningListener) {
-                BYTE* p = start + i + 0x38;
-                if (p[0] == 0x0F && p[1] == 0x59 && p[2] == 0xCF) {
-                    DWORD oldProt = 0;
-                    if (VirtualProtect(p, 3, PAGE_EXECUTE_READWRITE, &oldProt)) {
-                        p[1] = 0x28; // 0F 59 CF (mulps xmm1, xmm7) -> 0F 28 CF (movaps xmm1, xmm7)
-                        VirtualProtect(p, 3, oldProt, &oldProt);
-                        FlushInstructionCache(GetCurrentProcess(), p, 3);
-                        LogLine("[Patch] CameraPanningListener APPLIED at RVA 0x%llX (0F 59 CF -> 0F 28 CF: listenerPanningPos = cameraPos)",
-                                static_cast<unsigned long long>(p - base));
-                        anyApplied = true;
-                    }
-                }
+            BYTE* panP = start + i + 0x38;
+            BYTE* obsP = start + i + 0x62;
+            if (panP[0] == 0x0F && panP[1] == 0x59 && panP[2] == 0xCF) g_panPatchAddr = panP;
+            if (obsP[0] == 0x0F && obsP[1] == 0x59 && obsP[2] == 0xCF) g_obsPatchAddr = obsP;
+            SetListenerPatchesLive(g_cameraPanningListener, g_kratosObstructionListener);
+            if (g_cameraPanningListener && g_panPatchAddr) {
+                LogLine("[Patch] CameraPanningListener APPLIED at RVA 0x%llX (0F 59 CF -> 0F 28 CF: listenerPanningPos = cameraPos)",
+                        static_cast<unsigned long long>(g_panPatchAddr - base));
             }
-            if (g_kratosObstructionListener) {
-                BYTE* p = start + i + 0x62;
-                if (p[0] == 0x0F && p[1] == 0x59 && p[2] == 0xCF) {
-                    DWORD oldProt = 0;
-                    if (VirtualProtect(p, 3, PAGE_EXECUTE_READWRITE, &oldProt)) {
-                        p[1] = 0x57; // 0F 59 CF (mulps xmm1, xmm7) -> 0F 57 C9 (xorps xmm1, xmm1)
-                        p[2] = 0xC9;
-                        VirtualProtect(p, 3, oldProt, &oldProt);
-                        FlushInstructionCache(GetCurrentProcess(), p, 3);
-                        LogLine("[Patch] KratosObstructionListener APPLIED at RVA 0x%llX (0F 59 CF -> 0F 57 C9: listenerObstructionPos = kratosHeadPos)",
-                                static_cast<unsigned long long>(p - base));
-                        anyApplied = true;
-                    }
-                }
+            if (g_kratosObstructionListener && g_obsPatchAddr) {
+                LogLine("[Patch] KratosObstructionListener APPLIED at RVA 0x%llX (0F 59 CF -> 0F 57 C9: listenerObstructionPos = kratosHeadPos)",
+                        static_cast<unsigned long long>(g_obsPatchAddr - base));
             }
-            return anyApplied;
+            return g_panPatchAddr || g_obsPatchAddr;
         }
     }
     LogLine("[Patch] ListenerPositions signature not found; skipped.");
@@ -1996,6 +2009,8 @@ bool PatchHomeTheaterDynamicObjects(HMODULE mod)
     return false;
 }
 
+#include "overlay_ui.h"
+
 bool g_initialized = false;
 
 } // namespace
@@ -2023,7 +2038,7 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v2.11 attached to %s ===", exeUtf8);
+    LogLine("=== GoWR Audio Fix & Logger v2.12 attached to %s ===", exeUtf8);
     LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s CameraPanningListener=%d KratosObstructionListener=%d FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             DialogueBusModeName(g_dialogueBusMode), g_cameraPanningListener ? 1 : 0, g_kratosObstructionListener ? 1 : 0,
@@ -2036,12 +2051,11 @@ void AudioLogger_Init(HMODULE selfModule)
         if (g_fixHomeTheaterDyn) {
             PatchHomeTheaterDynamicObjects(mainMod);
         }
-        if (g_cameraPanningListener || g_kratosObstructionListener) {
-            PatchListenerPositions(mainMod);
-        }
+        PatchListenerPositions(mainMod);
         if (g_dialogueBusMode != DialogueBusMode::Game) {
             ResolveAkSetBusConfig(mainMod);
         }
+        overlay::Start();
     }
     bool hooked = PatchIatImport(mainMod, "ole32.dll", "CoCreateInstance",
                                  reinterpret_cast<void*>(Hook_CoCreateInstance),
@@ -2057,6 +2071,7 @@ void AudioLogger_Init(HMODULE selfModule)
 void AudioLogger_Shutdown()
 {
     if (!g_initialized) return;
+    overlay::Stop();
     EnterCriticalSection(&g_statLock);
     FlushTelemetryLocked("Shutdown");
     LeaveCriticalSection(&g_statLock);

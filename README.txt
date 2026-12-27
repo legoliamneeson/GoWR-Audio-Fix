@@ -1,4 +1,4 @@
-GoWRAudioFix v2.11 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
+GoWRAudioFix v2.12 — Dolby Atmos & Spatial Audio Fix for God of War Ragnarök (PC)
 =================================================================================
 
 What This Mod Fixes
@@ -47,6 +47,14 @@ What This Mod Fixes
    coloration), zero LFE bass duplication, zero phantom-center bleed (discrete FC
    is rendered cleanly by Dolby's HRTF), clean binaural headroom, 0.40 m natural
    close-object radius, and crisp 25 ms spherical turn tracking.
+
+7. Built-In Real-Time F10 Audio Overlay (Zero Graphics Conflicts):
+   Press `F10` anytime in-game to open a dark-mode, DPI/4K-scaled control panel
+   with instant live presets (`Faithful (PCM)`, `Balanced`, `Directional`,
+   `Headphones`), all 14 sliders, all 10 toggles, `OutputMode` & `DialogueBusMode`
+   dropdowns, and `Save to GoWRAudioFix.ini` / `Reload INI`. Runs in a separate
+   Win32 window without hooking DX12 `Present`, so it has zero conflicts with
+   DLSS/FSR Frame Generation, HDR, ReShade, or RenoDX. Disable with `[Overlay] Enabled=0`.
 
 Installation
 ------------
