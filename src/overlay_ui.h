@@ -56,13 +56,14 @@ static constexpr SliderSpec kSliders[] = {
     { L"Dialogue Center Trim",    L"%+.1f dB",  -60,   80, 0.1f,  false }, // 4:  g_fcGainDb
     { L"Center Leveler (AGC)",    L"+%.1f dB",    0,   80, 0.1f,  false }, // 5:  g_fcLevelerDb
     { L"LFE Bass Extract",        L"%.2f",        0,   20, 0.05f, false }, // 6:  g_lfeExtract
-    { L"Center to L/R Fill",      L"%.2f",        0,   12, 0.05f, false }, // 7:  g_centerToLR
-    { L"Front to Center Steer",   L"%.2f",        0,   17, 0.05f, false }, // 8:  g_frontToCenter
-    { L"Min Object Radius",       L"%.2f m",      0,   20, 0.10f, false }, // 9:  g_minObjRadius
-    { L"NearField Pitch Comp",    L"%.2f",        0,   20, 0.05f, false }, // 10: diag::pitchMix
-    { L"Atreus Near Gain*",       L"+%.1f dB",    0,   60, 0.1f,  true  }, // 11: diag::boyDb
-    { L"Freya Near Gain*",        L"+%.1f dB",    0,   60, 0.1f,  true  }, // 12: diag::nearDb
-    { L"Other Comp Near Gain*",   L"+%.1f dB",    0,   60, 0.1f,  true  }, // 13: diag::companionDb
+    { L"Object Spread Blend",     L"%.2f",        0,   12, 0.05f, false }, // 7:  g_objectSpreadBlend
+    { L"Center to L/R Fill",      L"%.2f",        0,   12, 0.05f, false }, // 8:  g_centerToLR
+    { L"Front to Center Steer",   L"%.2f",        0,   17, 0.05f, false }, // 9:  g_frontToCenter
+    { L"Min Object Radius",       L"%.2f m",      0,   20, 0.10f, false }, // 10: g_minObjRadius
+    { L"NearField Pitch Comp",    L"%.2f",        0,   20, 0.05f, false }, // 11: diag::pitchMix
+    { L"Atreus Near Gain*",       L"+%.1f dB",    0,   60, 0.1f,  true  }, // 12: diag::boyDb
+    { L"Freya Near Gain*",        L"+%.1f dB",    0,   60, 0.1f,  true  }, // 13: diag::nearDb
+    { L"Other/All NPC Gain*",     L"+%.1f dB",    0,   60, 0.1f,  true  }, // 14: diag::companionDb
 };
 constexpr int kNumSliders = static_cast<int>(sizeof(kSliders) / sizeof(kSliders[0]));
 
@@ -88,13 +89,14 @@ float GetSliderValue(int idx)
     case 4:  return g_fcGainDb;
     case 5:  return g_fcLevelerDb;
     case 6:  return g_lfeExtract;
-    case 7:  return g_centerToLR;
-    case 8:  return g_frontToCenter;
-    case 9:  return g_minObjRadius;
-    case 10: return diag::pitchMix;
-    case 11: return diag::boyDb;
-    case 12: return diag::nearDb;
-    case 13: return diag::companionDb;
+    case 7:  return g_objectSpreadBlend;
+    case 8:  return g_centerToLR;
+    case 9:  return g_frontToCenter;
+    case 10: return g_minObjRadius;
+    case 11: return diag::pitchMix;
+    case 12: return diag::boyDb;
+    case 13: return diag::nearDb;
+    case 14: return diag::companionDb;
     default: return 0.0f;
     }
 }
@@ -109,14 +111,15 @@ void ApplySliderValue(int idx, float v)
     case 3:  g_heightGainDb = v;  g_heightGainLin = DbToLin(v); break;
     case 4:  g_fcGainDb = v;      g_fcGainLin = DbToLin(v); break;
     case 5:  g_fcLevelerDb = v;   g_fcLevelerMaxLin = DbToLin(v); break;
-    case 6:  g_lfeExtract = v;    break;
-    case 7:  g_centerToLR = v;    break;
-    case 8:  g_frontToCenter = v; break;
-    case 9:  g_minObjRadius = v;  break;
-    case 10: diag::pitchMix = v;  break;
-    case 11: diag::boyDb = v;     break;
-    case 12: diag::nearDb = v;    break;
-    case 13: diag::companionDb = v; break;
+    case 6:  g_lfeExtract = v;        break;
+    case 7:  g_objectSpreadBlend = v; break;
+    case 8:  g_centerToLR = v;        break;
+    case 9:  g_frontToCenter = v;     break;
+    case 10: g_minObjRadius = v;      break;
+    case 11: diag::pitchMix = v;      break;
+    case 12: diag::boyDb = v;         break;
+    case 13: diag::nearDb = v;        break;
+    case 14: diag::companionDb = v;   break;
     default: break;
     }
     LeaveCriticalSection(&g_statLock);
@@ -172,28 +175,28 @@ void ApplyPreset(int presetId)
         g_elevationLift = false; g_closeFrontFocus = true; g_pcmSurroundBalance = true; g_smoothTurns = true; g_softLimiter = true;
         g_bedGainDb = 9.0f; g_dynGainDb = 0.0f; g_wasapiGainDb = 0.0f;
         g_heightGainDb = 1.0f; g_fcGainDb = 1.5f; g_fcLevelerDb = 2.0f;
-        g_lfeExtract = 0.85f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
+        g_lfeExtract = 0.85f; g_objectSpreadBlend = 0.25f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
         diag::nearField = true; diag::pitchMix = 0.45f;
         diag::boyDb = 2.0f; diag::nearDb = 2.5f; diag::companionDb = 2.5f;
     } else if (presetId == ID_PRESET_BALANCED) {
         g_elevationLift = true; g_closeFrontFocus = true; g_pcmSurroundBalance = true; g_smoothTurns = true; g_softLimiter = true;
         g_bedGainDb = 8.0f; g_dynGainDb = 2.0f; g_wasapiGainDb = 0.0f;
         g_heightGainDb = 1.5f; g_fcGainDb = 2.0f; g_fcLevelerDb = 2.0f;
-        g_lfeExtract = 0.85f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
+        g_lfeExtract = 0.85f; g_objectSpreadBlend = 0.20f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
         diag::nearField = true; diag::pitchMix = 0.45f;
         diag::boyDb = 2.5f; diag::nearDb = 3.0f; diag::companionDb = 3.0f;
     } else if (presetId == ID_PRESET_DIRECTIONAL) {
         g_elevationLift = true; g_closeFrontFocus = true; g_pcmSurroundBalance = false; g_smoothTurns = true; g_softLimiter = true;
         g_bedGainDb = 6.0f; g_dynGainDb = 5.0f; g_wasapiGainDb = 0.0f;
         g_heightGainDb = 2.5f; g_fcGainDb = 3.0f; g_fcLevelerDb = 2.0f;
-        g_lfeExtract = 0.85f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
+        g_lfeExtract = 0.85f; g_objectSpreadBlend = 0.0f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 1.0f;
         diag::nearField = true; diag::pitchMix = 0.45f;
         diag::boyDb = 3.5f; diag::nearDb = 3.5f; diag::companionDb = 3.5f;
     } else if (presetId == ID_PRESET_HEADPHONES) {
         g_elevationLift = false; g_closeFrontFocus = false; g_pcmSurroundBalance = false; g_smoothTurns = true; g_softLimiter = true;
         g_bedGainDb = 1.5f; g_dynGainDb = 1.5f; g_wasapiGainDb = 0.0f;
         g_heightGainDb = 0.0f; g_fcGainDb = 1.5f; g_fcLevelerDb = 0.0f;
-        g_lfeExtract = 0.0f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 0.40f;
+        g_lfeExtract = 0.0f; g_objectSpreadBlend = 0.0f; g_centerToLR = 0.0f; g_frontToCenter = 0.0f; g_minObjRadius = 0.40f;
         diag::nearField = true; diag::pitchMix = 0.45f;
         diag::boyDb = 2.0f; diag::nearDb = 2.5f; diag::companionDb = 2.5f;
     }
@@ -246,8 +249,9 @@ void SaveToIni()
     WriteIniFloat(sec, L"HeightBedGainDb",         g_heightGainDb,  L"%.1f");
     WriteIniFloat(sec, L"DialogueCenterGainDb",    g_fcGainDb,      L"%.1f");
     WriteIniFloat(sec, L"CenterDialogueLevelerDb", g_fcLevelerDb,   L"%.1f");
-    WriteIniFloat(sec, L"LfeBassExtract",          g_lfeExtract,    L"%.2f");
-    WriteIniFloat(sec, L"CenterToLR",              g_centerToLR,    L"%.2f");
+    WriteIniFloat(sec, L"LfeBassExtract",          g_lfeExtract,        L"%.2f");
+    WriteIniFloat(sec, L"ObjectSpreadBlend",       g_objectSpreadBlend, L"%.2f");
+    WriteIniFloat(sec, L"CenterToLR",              g_centerToLR,        L"%.2f");
     WriteIniFloat(sec, L"FrontToCenter",           g_frontToCenter, L"%.2f");
     WriteIniFloat(sec, L"MinObjectRadius",         g_minObjRadius,  L"%.2f");
 
@@ -284,6 +288,7 @@ void ReloadFromIni()
     g_heightGainDb       = IniFloat(sec, L"HeightBedGainDb",        g_activeHeadphones ? 0.0f : 1.0f, -12.0f, 18.0f);
     g_wasapiGainDb       = IniFloat(sec, L"WasapiStereoGainDb",     0.0f, -24.0f, 12.0f);
     g_lfeExtract         = IniFloat(sec, L"LfeBassExtract",         g_activeHeadphones ? 0.0f : 0.85f, 0.0f, 2.0f);
+    g_objectSpreadBlend  = IniFloat(sec, L"ObjectSpreadBlend",      g_activeHeadphones ? 0.0f : 0.25f, 0.0f, 0.60f);
     g_centerToLR        = IniFloat(sec, L"CenterToLR",             0.0f, 0.0f, 1.0f);
     g_frontToCenter     = IniFloat(sec, L"FrontToCenter",          0.0f, 0.0f, 0.85f);
     g_minObjRadius      = IniFloat(sec, L"MinObjectRadius",        g_activeHeadphones ? 0.40f : 1.0f, 0.0f, 5.0f);
@@ -450,7 +455,7 @@ DWORD WINAPI UiThread(LPVOID)
     float resScale = (screenH > 0) ? (static_cast<float>(screenH) / 1080.0f) : 1.0f;
     float uiScale = std::max(dpiScale, resScale * 0.90f);
     constexpr int kBaseW = 540;
-    constexpr int kBaseH = 706;
+    constexpr int kBaseH = 732;
     if (screenH > 0) {
         float maxScale = (static_cast<float>(screenH) * 0.88f) / static_cast<float>(kBaseH + 40);
         if (uiScale > maxScale) uiScale = maxScale;
@@ -486,7 +491,7 @@ DWORD WINAPI UiThread(LPVOID)
     g_hwnd = CreateWindowExW(
         exStyle,
         wc.lpszClassName,
-        L"GoWRAudioFix v2.14 — Live Audio Overlay (F10 to toggle)",
+        L"GoWRAudioFix v2.15 — Live Audio Overlay (F10 to toggle)",
         style,
         sx, sy, winW, winH, nullptr, nullptr, wc.hInstance, nullptr);
     if (!g_hwnd) return 0;
@@ -538,7 +543,7 @@ DWORD WINAPI UiThread(LPVOID)
     }
 
     y += 6;
-    makeCtrl(L"BUTTON", L"Elevation Lift (+2dB overhead)", BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_ELEV);
+    makeCtrl(L"BUTTON", L"Elevation Lift (Overhead >13 deg)", BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_ELEV);
     makeCtrl(L"BUTTON", L"Close Front Focus (Blades)",     BS_AUTOCHECKBOX, 274, y, 252, 20, ID_CHK_CLOSE_FOCUS);
     y += 23;
     makeCtrl(L"BUTTON", L"PCM Surround Balance (SL/BR)",   BS_AUTOCHECKBOX,  14, y, 250, 20, ID_CHK_PCM_SUR);

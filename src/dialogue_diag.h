@@ -124,7 +124,7 @@ U registerObj(Id o,const char* name){
     if(name) for(int i=0;i<63 && name[i];i++) r.name[i]=name[i]<' '?' ':name[i];
     push(r);return reg(o,name);
 }
-bool stabilizeFlameWave(Id o,const float* p,float* out,U count);
+bool stabilizeFlameWave(Id o,const float* p,float* out,U count,U mode=0,BYTE flags=0,bool updateMode=false);
 U (*pos)(Id,const float*,BYTE);
 __declspec(noinline) U position(Id o,const float* p,BYTE flags){
     if(!o && p && (flags&3)) captureListener(p,_ReturnAddress()==listenerReturn);
@@ -196,13 +196,17 @@ bool trackFlameWave(Id o,float* outPred,U* outMode,BYTE* outFlags){
     return hasPred;
 }
 
-bool stabilizeFlameWave(Id o,const float* p,float* out,U count){
+bool stabilizeFlameWave(Id o,const float* p,float* out,U count,U mode,BYTE flags,bool updateMode){
     if(!o || !p || count!=1 || !TryAcquireSRWLockExclusive(&poseLock)) return false;
     Id now=GetTickCount64();
     bool changed=false;
     for(auto& f:flameTracks){
         if(f.obj!=o) continue;
         if(now>f.until){f.obj=0;break;}
+        if(updateMode){
+            flameHist.lastMode=mode;
+            flameHist.lastFlags=flags;
+        }
         if(!f.hasSpawn){
             f.spawn[0]=p[6]; f.spawn[1]=p[7]; f.spawn[2]=p[8];
             f.hasSpawn=true;
@@ -309,10 +313,8 @@ U multiple(Id o,Id listener,const float* p,U n){
 U manyPos(Id o,const float* p,unsigned short n,U mode,BYTE flags){
     alignas(16) float adjusted[12]{};
     const float* useP=p;
-    if(stabilizeFlameWave(o,p,adjusted,n)){
+    if(stabilizeFlameWave(o,p,adjusted,n,mode,flags,true)){
         useP=adjusted;
-        flameHist.lastMode=mode;
-        flameHist.lastFlags=flags;
     }else if(correctPose(o,p,adjusted,n)) useP=adjusted;
     if(useP && enabled) for(unsigned j=0;j<std::min<unsigned>(4,n);j++)
         pose({j?"POS_EXTRA":"POS_FIRST",o,mode,0,0,0,n},useP+9*j,j);
@@ -352,7 +354,6 @@ void start(HMODULE module){
     boyDb=IniFloat(L"CompanionDialogue",L"AtreusNearGainDb",2.0f,0.f,6.f);
     nearDb=IniFloat(L"CompanionDialogue",L"FreyaNearGainDb",2.5f,0.f,6.f);
     bool compActive = nearField || nearDb>0 || boyDb>0 || companionDb>0;
-    if(!traceOn && !compActive) return;
 
     BYTE* base=(BYTE*)module;
     auto nt=(IMAGE_NT_HEADERS*)(base+((IMAGE_DOS_HEADER*)base)->e_lfanew);
@@ -399,9 +400,11 @@ void start(HMODULE module){
         TRACE_HOOK(0x17453e0,obs,obstruction,"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x50\xf3\x0f\x11\x54\x24\x70");
         TRACE_HOOK(0x1745520,multi,multiple,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x56\x57\x41\x56\x48\x83\xec\x30");
     }
+    // Always attach position/manyPos/event on verified retail image so Flame Wave
+    // emitter stabilization works even when NearField=0 and DialogueDiagnostics=0.
+    TRACE_HOOK(0x1740d60,pos,position,"\x48\x89\x5c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xec\x40");
+    TRACE_HOOK(0x1748d00,positions,manyPos,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x20\x57\x41\x56\x41\x57\x48\x81\xec\xd0\x00\x00\x00");
     if(traceOn || nearField || compActive){
-        TRACE_HOOK(0x1740d60,pos,position,"\x48\x89\x5c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xec\x40");
-        TRACE_HOOK(0x1748d00,positions,manyPos,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x20\x57\x41\x56\x41\x57\x48\x81\xec\xd0\x00\x00\x00");
         TRACE_HOOK(0x1748600,rtpc,parameter,"\x40\x55\x56\x41\x56\x48\x83\xec\x40\x0f\x29\x74\x24\x30\x41\x8b\xf1");
     }
     if(!memcmp(base+0x642e60,"\x41\xb0\x03\x48\x8d\x93\x80\x00\x00\x00\x33\xc9\xe8\xef\xde\x0f\x01",17))
@@ -414,9 +417,7 @@ void start(HMODULE module){
     if(bankUnload){
         TRACE_HOOK(0x1741ed0,bankLoad,loadVoiceBank,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x48\x89\x7c\x24\x20\x41\x56\x48\x81\xec\xd0\x00\x00\x00");
     }
-    if(traceOn || nearField){
-        TRACE_HOOK(0x173d110,post,event,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x48\x89\x7c\x24\x20\x41\x54\x41\x56\x41\x57\x48\x83\xec\x50");
-    }
+    TRACE_HOOK(0x173d110,post,event,"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x48\x89\x7c\x24\x20\x41\x54\x41\x56\x41\x57\x48\x83\xec\x50");
     LogLine("[Dialogue] CompanionReady=%d Trace=%d EQ=Game Seismix=Game Attenuation=Game catalogue=%u",
             (bankLoad && bankUnload)?1:0, enabled?1:0, unsigned(_countof(voices)));
 #undef TRACE_HOOK

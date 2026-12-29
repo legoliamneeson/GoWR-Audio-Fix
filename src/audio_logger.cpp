@@ -48,6 +48,7 @@ struct AudioProfile {
     float heightGainDb;
     float wasapiGainDb;
     float lfeExtract;
+    float objectSpreadBlend;
     float centerToLR;
     float frontToCenter;
     float minObjRadius;
@@ -83,18 +84,26 @@ float g_fcLevelerMaxLin = 1.0f;
 float g_dynGainLin = 1.0f;
 float g_heightGainLin = 1.0f;
 float g_wasapiGainLin = 1.0f;
-float g_lfeExtract = 0.65f;
+float g_curBedGain = 1.0f;
+float g_curFcGain = 1.0f;
+float g_curDynGain = 1.0f;
+float g_curHeightGain = 1.0f;
+float g_curWasapiGain = 1.0f;
+float g_lfeExtract = 0.85f;
+float g_objectSpreadBlend = 0.25f;
 float g_centerToLR = 0.0f;
-float g_frontToCenter = 0.55f;
+float g_frontToCenter = 0.0f;
 float g_minObjRadius = 1.0f;
-float g_smoothTauSec = 0.075f;
-float g_lfeLp1 = 0.0f;
-float g_lfeLp2 = 0.0f;
+float g_smoothTauSec = 0.025f;
+// 4th-order Linkwitz-Riley (24 dB/oct) 75 Hz LPF state (two cascaded double-precision biquads)
+double g_lfeBq1z1 = 0.0, g_lfeBq1z2 = 0.0;
+double g_lfeBq2z1 = 0.0, g_lfeBq2z2 = 0.0;
 float g_lfeEnv = 0.0f;
 float g_fcEnv = 0.0f;
 float g_fcLevelerGain = 1.0f;
 float g_frontCorr = 0.0f;
 float g_busGain = 1.0f;
+std::atomic<bool> g_spatialStreamActive{false};
 
 const char* OutputModeName(OutputMode m)
 {
@@ -164,17 +173,23 @@ void ApplyProfile(bool headphones)
     g_dynGainDb        = p.dynGainDb;
     g_heightGainDb     = p.heightGainDb;
     g_wasapiGainDb     = p.wasapiGainDb;
-    g_lfeExtract       = p.lfeExtract;
-    g_centerToLR       = p.centerToLR;
-    g_frontToCenter    = p.frontToCenter;
-    g_minObjRadius     = p.minObjRadius;
-    g_smoothTauSec     = p.smoothTauSec;
-    g_bedGainLin       = DbToLin(g_bedGainDb);
-    g_fcGainLin        = DbToLin(g_fcGainDb);
-    g_fcLevelerMaxLin  = DbToLin(g_fcLevelerDb);
-    g_dynGainLin       = DbToLin(g_dynGainDb);
-    g_heightGainLin    = DbToLin(g_heightGainDb);
-    g_wasapiGainLin    = DbToLin(g_wasapiGainDb);
+    g_lfeExtract        = p.lfeExtract;
+    g_objectSpreadBlend = p.objectSpreadBlend;
+    g_centerToLR        = p.centerToLR;
+    g_frontToCenter     = p.frontToCenter;
+    g_minObjRadius      = p.minObjRadius;
+    g_smoothTauSec      = p.smoothTauSec;
+    g_bedGainLin        = DbToLin(g_bedGainDb);
+    g_fcGainLin         = DbToLin(g_fcGainDb);
+    g_fcLevelerMaxLin   = DbToLin(g_fcLevelerDb);
+    g_dynGainLin        = DbToLin(g_dynGainDb);
+    g_heightGainLin     = DbToLin(g_heightGainDb);
+    g_wasapiGainLin     = DbToLin(g_wasapiGainDb);
+    g_curBedGain        = g_bedGainLin;
+    g_curFcGain         = g_fcGainLin;
+    g_curDynGain        = g_dynGainLin;
+    g_curHeightGain     = g_heightGainLin;
+    g_curWasapiGain     = g_wasapiGainLin;
 }
 
 void LogInitPath(HMODULE self)
@@ -205,6 +220,7 @@ void LogInitPath(HMODULE self)
     g_htProfile.heightGainDb       = IniFloat(L"Audio", L"HeightBedGainDb",        1.0f, -12.0f, 18.0f);
     g_htProfile.wasapiGainDb       = IniFloat(L"Audio", L"WasapiStereoGainDb",     0.0f, -24.0f, 12.0f);
     g_htProfile.lfeExtract         = IniFloat(L"Audio", L"LfeBassExtract",         0.85f,  0.0f,  2.0f);
+    g_htProfile.objectSpreadBlend  = IniFloat(L"Audio", L"ObjectSpreadBlend",      0.25f,  0.0f,  0.60f);
     g_htProfile.centerToLR         = IniFloat(L"Audio", L"CenterToLR",             0.0f,   0.0f,  1.0f);
     g_htProfile.frontToCenter      = IniFloat(L"Audio", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
     g_htProfile.minObjRadius       = IniFloat(L"Audio", L"MinObjectRadius",        1.0f,   0.0f,  5.0f);
@@ -226,6 +242,7 @@ void LogInitPath(HMODULE self)
     g_hpProfile.heightGainDb       = IniFloat(L"Headphones", L"HeightBedGainDb",        0.0f, -12.0f, 18.0f);
     g_hpProfile.wasapiGainDb       = IniFloat(L"Headphones", L"WasapiStereoGainDb",     0.0f, -24.0f, 12.0f);
     g_hpProfile.lfeExtract         = IniFloat(L"Headphones", L"LfeBassExtract",         0.0f,   0.0f,  2.0f);
+    g_hpProfile.objectSpreadBlend  = IniFloat(L"Headphones", L"ObjectSpreadBlend",      0.0f,   0.0f,  0.60f);
     g_hpProfile.centerToLR         = IniFloat(L"Headphones", L"CenterToLR",             0.0f,   0.0f,  1.0f);
     g_hpProfile.frontToCenter      = IniFloat(L"Headphones", L"FrontToCenter",          0.0f,   0.0f,  0.85f);
     g_hpProfile.minObjRadius       = IniFloat(L"Headphones", L"MinObjectRadius",        0.40f,  0.0f,  5.0f);
@@ -261,7 +278,6 @@ void LogLine(const char* fmt, ...)
     if (g_logFile != INVALID_HANDLE_VALUE) {
         DWORD written = 0;
         WriteFile(g_logFile, buf, static_cast<DWORD>(total), &written, nullptr);
-        FlushFileBuffers(g_logFile);
     }
     LeaveCriticalSection(&g_logLock);
 }
@@ -481,19 +497,23 @@ struct TrackedObj {
     float* buf;
     UINT32 bufBytes;
     float x, y, z;
+    float outX, outY, outZ;
     float prevX, prevY, prevZ;
     float smoothAz, smoothEl, smoothR;
+    float spreadGain[kBedChanCount];
     float elevGain;
     float curElevGain;
     float vol;
     bool hasPos;
     bool hasPrevPos;
     bool hasSmoothPos;
+    bool hasSpreadInit;
     bool activeThisQuantum;
     bool endingThisQuantum;
 };
 
 CRITICAL_SECTION g_statLock;
+CRITICAL_SECTION g_wasapiLock;
 TrackedObj g_objs[kMaxTrackedObjs]{};
 
 struct TelemetryWindow {
@@ -566,87 +586,92 @@ TrackedObj* FindOrAllocObj(ISpatialAudioObject* ptr, AudioObjectType type, bool 
     return &g_objs[freeIdx];
 }
 
-void FlushTelemetryLocked(const char* reason)
+void LogTelemetrySnapshot(const TelemetryWindow& w, const char* reason)
 {
-    if (g_win.quanta == 0) return;
-    double avgDyn = static_cast<double>(g_win.sumActiveDyn) / static_cast<double>(g_win.quanta);
+    if (w.quanta == 0) return;
+    double avgDyn = static_cast<double>(w.sumActiveDyn) / static_cast<double>(w.quanta);
     LogLine("[SpatialStats:%s] quanta=%llu frames=%u dt=[%.1f..%.1f]ms late(>15ms)=%llu availDyn=%u..%u activeDyn(avg=%.1f peak=%u audiblePeak=%u) act(dyn=%llu stat=%llu) eos=%llu",
             reason,
-            static_cast<unsigned long long>(g_win.quanta),
-            g_win.lastFrames,
-            g_win.minDtMs > 1e8 ? 0.0 : g_win.minDtMs, g_win.maxDtMs,
-            static_cast<unsigned long long>(g_win.lateQuanta),
-            g_win.minAvailDyn == 0xFFFFFFFFu ? 0u : g_win.minAvailDyn,
-            g_win.maxAvailDyn,
-            avgDyn, g_win.peakActiveDyn, g_win.peakAudibleDyn,
-            static_cast<unsigned long long>(g_win.dynActivated),
-            static_cast<unsigned long long>(g_win.staticActivated),
-            static_cast<unsigned long long>(g_win.endOfStreamCalls));
+            static_cast<unsigned long long>(w.quanta),
+            w.lastFrames,
+            w.minDtMs > 1e8 ? 0.0 : w.minDtMs, w.maxDtMs,
+            static_cast<unsigned long long>(w.lateQuanta),
+            w.minAvailDyn == 0xFFFFFFFFu ? 0u : w.minAvailDyn,
+            w.maxAvailDyn,
+            avgDyn, w.peakActiveDyn, w.peakAudibleDyn,
+            static_cast<unsigned long long>(w.dynActivated),
+            static_cast<unsigned long long>(w.staticActivated),
+            static_cast<unsigned long long>(w.endOfStreamCalls));
 
-    if (g_win.setPosCalls > 0) {
+    if (w.setPosCalls > 0) {
         LogLine("  SetPosition: calls=%llu flat=%llu el>0.10=%llu el>0.25=%llu el<-0.10=%llu zero/NaN=%llu | F=%llu B=%llu L=%llu R=%llu | el=[%.2f..%.2f] r=[%.2f..%.2f] maxJump=%.1fdeg",
-                static_cast<unsigned long long>(g_win.setPosCalls),
-                static_cast<unsigned long long>(g_win.setPosFlat),
-                static_cast<unsigned long long>(g_win.setPosElevatedPos),
-                static_cast<unsigned long long>(g_win.setPosElevatedHigh),
-                static_cast<unsigned long long>(g_win.setPosElevatedNeg),
-                static_cast<unsigned long long>(g_win.setPosZeroOrNan),
-                static_cast<unsigned long long>(g_win.setPosFront),
-                static_cast<unsigned long long>(g_win.setPosBack),
-                static_cast<unsigned long long>(g_win.setPosLeft),
-                static_cast<unsigned long long>(g_win.setPosRight),
-                g_win.minEl, g_win.maxEl,
-                g_win.minR > 1e8f ? 0.0f : g_win.minR, g_win.maxR,
-                g_win.maxJumpDeg);
+                static_cast<unsigned long long>(w.setPosCalls),
+                static_cast<unsigned long long>(w.setPosFlat),
+                static_cast<unsigned long long>(w.setPosElevatedPos),
+                static_cast<unsigned long long>(w.setPosElevatedHigh),
+                static_cast<unsigned long long>(w.setPosElevatedNeg),
+                static_cast<unsigned long long>(w.setPosZeroOrNan),
+                static_cast<unsigned long long>(w.setPosFront),
+                static_cast<unsigned long long>(w.setPosBack),
+                static_cast<unsigned long long>(w.setPosLeft),
+                static_cast<unsigned long long>(w.setPosRight),
+                w.minEl, w.maxEl,
+                w.minR > 1e8f ? 0.0f : w.minR, w.maxR,
+                w.maxJumpDeg);
     }
-    if (g_win.setVolCalls > 0) {
+    if (w.setVolCalls > 0) {
         LogLine("  SetVolume:   calls=%llu zero=%llu range=[%.3f..%.3f]",
-                static_cast<unsigned long long>(g_win.setVolCalls),
-                static_cast<unsigned long long>(g_win.setVolZero),
-                g_win.minVol > 1e8f ? 0.0f : g_win.minVol, g_win.maxVol);
+                static_cast<unsigned long long>(w.setVolCalls),
+                static_cast<unsigned long long>(w.setVolZero),
+                w.minVol > 1e8f ? 0.0f : w.minVol, w.maxVol);
     }
 
     float rms[kBedChanCount]{};
     for (int c = 0; c < kBedChanCount; ++c) {
-        rms[c] = g_win.bedSamples[c] > 0
-            ? static_cast<float>(std::sqrt(g_win.bedSqSum[c] / static_cast<double>(g_win.bedSamples[c])))
+        rms[c] = w.bedSamples[c] > 0
+            ? static_cast<float>(std::sqrt(w.bedSqSum[c] / static_cast<double>(w.bedSamples[c])))
             : 0.0f;
     }
     float lrRms = 0.5f * (rms[0] + rms[1]);
     float surRms = 0.25f * (rms[4] + rms[5] + rms[6] + rms[7]);
     float topRms = 0.25f * (rms[8] + rms[9] + rms[10] + rms[11]);
     LogLine("  BedPeaks:    FL=%.3f FR=%.3f FC=%.3f LFE=%.3f SL=%.3f SR=%.3f BL=%.3f BR=%.3f | TFL=%.3f TFR=%.3f TBL=%.3f TBR=%.3f | DynPeak=%.3f (dynClips=%llu) SumPeak=%.2f BusGR=%.1fdB",
-            g_win.bedPeak[0], g_win.bedPeak[1], g_win.bedPeak[2], g_win.bedPeak[3],
-            g_win.bedPeak[4], g_win.bedPeak[5], g_win.bedPeak[6], g_win.bedPeak[7],
-            g_win.bedPeak[8], g_win.bedPeak[9], g_win.bedPeak[10], g_win.bedPeak[11],
-            g_win.dynPeak, static_cast<unsigned long long>(g_win.dynClipQuanta),
-            g_win.maxBusSumPeak, ToDb(g_win.minBusGain));
-    float dynRms = g_win.dynSamples > 0
-        ? static_cast<float>(std::sqrt(g_win.dynSqSum / static_cast<double>(g_win.dynSamples)))
+            w.bedPeak[0], w.bedPeak[1], w.bedPeak[2], w.bedPeak[3],
+            w.bedPeak[4], w.bedPeak[5], w.bedPeak[6], w.bedPeak[7],
+            w.bedPeak[8], w.bedPeak[9], w.bedPeak[10], w.bedPeak[11],
+            w.dynPeak, static_cast<unsigned long long>(w.dynClipQuanta),
+            w.maxBusSumPeak, ToDb(w.minBusGain));
+    float dynRms = w.dynSamples > 0
+        ? static_cast<float>(std::sqrt(w.dynSqSum / static_cast<double>(w.dynSamples)))
         : 0.0f;
     LogLine("  BedRMS(dB):  LR=%.1f FC=%.1f LFE=%.1f Sur=%.1f Top=%.1f Dyn=%.1f | HeightAudible=%llu/%llu quanta",
             ToDb(lrRms), ToDb(rms[2]), ToDb(rms[3]), ToDb(surRms), ToDb(topRms), ToDb(dynRms),
-            static_cast<unsigned long long>(g_win.heightAudibleQuanta),
-            static_cast<unsigned long long>(g_win.quanta));
+            static_cast<unsigned long long>(w.heightAudibleQuanta),
+            static_cast<unsigned long long>(w.quanta));
 
     UINT64 totalBedClips = 0;
-    for (int c = 0; c < kBedChanCount; ++c) totalBedClips += g_win.bedClipQuanta[c];
+    for (int c = 0; c < kBedChanCount; ++c) totalBedClips += w.bedClipQuanta[c];
     if (totalBedClips > 0) {
         LogLine("  BedClips:    FL=%llu FR=%llu FC=%llu LFE=%llu SL=%llu SR=%llu BL=%llu BR=%llu TFL=%llu TFR=%llu TBL=%llu TBR=%llu",
-                (unsigned long long)g_win.bedClipQuanta[0], (unsigned long long)g_win.bedClipQuanta[1],
-                (unsigned long long)g_win.bedClipQuanta[2], (unsigned long long)g_win.bedClipQuanta[3],
-                (unsigned long long)g_win.bedClipQuanta[4], (unsigned long long)g_win.bedClipQuanta[5],
-                (unsigned long long)g_win.bedClipQuanta[6], (unsigned long long)g_win.bedClipQuanta[7],
-                (unsigned long long)g_win.bedClipQuanta[8], (unsigned long long)g_win.bedClipQuanta[9],
-                (unsigned long long)g_win.bedClipQuanta[10], (unsigned long long)g_win.bedClipQuanta[11]);
+                (unsigned long long)w.bedClipQuanta[0], (unsigned long long)w.bedClipQuanta[1],
+                (unsigned long long)w.bedClipQuanta[2], (unsigned long long)w.bedClipQuanta[3],
+                (unsigned long long)w.bedClipQuanta[4], (unsigned long long)w.bedClipQuanta[5],
+                (unsigned long long)w.bedClipQuanta[6], (unsigned long long)w.bedClipQuanta[7],
+                (unsigned long long)w.bedClipQuanta[8], (unsigned long long)w.bedClipQuanta[9],
+                (unsigned long long)w.bedClipQuanta[10], (unsigned long long)w.bedClipQuanta[11]);
     }
+}
 
+TelemetryWindow TakeTelemetrySnapshotLocked()
+{
+    TelemetryWindow snap = g_win;
     UINT32 keepLogged = g_win.detailedPosLogged;
     ULONGLONG keepLastQ = g_win.lastQuantumUs;
     g_win = {};
     g_win.detailedPosLogged = keepLogged;
     g_win.lastQuantumUs = keepLastQ;
     g_win.lastFlushMs = GetTickCount64();
+    return snap;
 }
 
 // ---------------------------------------------------------------------------
@@ -758,30 +783,35 @@ HRESULT STDMETHODCALLTYPE Hook_Obj_SetPosition(ISpatialAudioObject* self, float 
                     }
                 }
 
-                // 1. Perceptual elevation lift (BioShock / CoD 2 curve)
+                // 1. 3rd-person camera perceptual elevation lift (GearsSpatial-aligned):
+                // GoWR's behind-the-shoulder camera pitches down 8-15 deg, placing distant ground-level
+                // combat (e.g. Flame Wave bursts 3-6) at el = 0.12..0.22. Only lift true overhead cues
+                // above el > 0.22 (~13 deg) with a smooth S-curve and subtle <= +10% presence boost
+                // above el > 0.35 (~20 deg) so ground combat stays cleanly anchored at ear level.
                 float horiz = std::hypot(outX, outZ);
                 if (g_elevationLift) {
-                    if (el > 0.05f && horiz > 1e-4f) {
-                        float u = std::min(1.0f, (el - 0.05f) / 0.60f);
-                        float up = 0.05f + 0.935f * std::pow(u, 0.72f);
+                    if (el > 0.22f && horiz > 1e-4f) {
+                        float u = std::clamp((el - 0.22f) / 0.60f, 0.0f, 1.0f);
+                        float s = u * u * (3.0f - 2.0f * u);
+                        float up = el + (0.95f - el) * (0.45f * s);
                         float sc = r * std::sqrt(std::max(0.0f, 1.0f - up * up)) / horiz;
                         outX *= sc;
                         outZ *= sc;
                         outY = r * up;
+                        el = up;
                     }
-                    float lift = std::clamp((el - 0.05f) / 0.55f, 0.0f, 1.0f);
+                    float lift = std::clamp((el - 0.35f) / 0.45f, 0.0f, 1.0f);
                     lift = lift * lift * (3.0f - 2.0f * lift);
-                    t->elevGain = 1.0f + 0.25f * lift;
+                    t->elevGain = 1.0f + 0.10f * lift;
                 } else {
                     t->elevGain = 1.0f;
                 }
 
-                // 1b. Home Theater close-range front focus:
-                // Wwise spreads Kratos's ultra-close stereo weapon swings (e.g. dodge-back Blades at r=0.3..1.5m)
-                // out to +/-65..76 deg, which Home Theater Atmos renders mostly into side/rear surrounds.
-                // Smoothly narrow ultra-close front-hemisphere objects (r < 2.2m, |az| < 90 deg) toward FL/FR
-                // while leaving all side/rear sounds and distant world objects (r >= 2.2m) 100% untouched.
-                if (g_closeFrontFocus && r < 2.2f) {
+                // 1b. Home Theater close-range front focus (monotonically tapered out to r = 3.8m):
+                // Smoothly narrows ultra-close front-hemisphere dynamic objects (e.g. dodge-back Blades
+                // and Flame Wave bursts 1-2) toward FL/FR without any sudden widening step at 2.2m,
+                // while leaving side/rear sounds and distant world objects untouched.
+                if (g_closeFrontFocus && r < 3.8f) {
                     float h2 = std::hypot(outX, outZ);
                     if (h2 > 1e-4f && outZ < 0.0f) {
                         float az = std::atan2(outX, -outZ);
@@ -789,21 +819,21 @@ HRESULT STDMETHODCALLTYPE Hook_Obj_SetPosition(ISpatialAudioObject* self, float 
                         constexpr float kPiHalf = 1.57079632679f;
                         constexpr float kKneeAz = 1.30899693900f; // 75 deg
                         if (absAz < kPiHalf) {
-                            float du = std::clamp((2.2f - r) / 1.2f, 0.0f, 1.0f);
+                            float du = std::clamp((3.8f - r) / 2.8f, 0.0f, 1.0f);
                             float distW = du * du * (3.0f - 2.0f * du);
                             float frontW = 1.0f;
                             if (absAz > kKneeAz) {
                                 float au = std::clamp((kPiHalf - absAz) / (kPiHalf - kKneeAz), 0.0f, 1.0f);
                                 frontW = au * au * (3.0f - 2.0f * au);
                             }
-                            float newAz = az * (1.0f - 0.45f * distW * frontW);
+                            float newAz = az * (1.0f - 0.42f * distW * frontW);
                             outX = h2 * std::sin(newAz);
                             outZ = -h2 * std::cos(newAz);
                         }
                     }
                 }
 
-                // 2. Spherical angular smoothing (auto-resets on slot recycling > 75 deg or vol == 0)
+                // 2. Spherical angular smoothing (auto-resets on slot recycling > 45 deg, radial > 1.5m, or vol == 0)
                 if (g_smoothTurns) {
                     float sh = std::hypot(outX, outZ);
                     float sr = std::hypot(sh, outY);
@@ -816,6 +846,7 @@ HRESULT STDMETHODCALLTYPE Hook_Obj_SetPosition(ISpatialAudioObject* self, float 
                         t->smoothEl = sel;
                         t->smoothR = sr;
                         t->hasSmoothPos = true;
+                        t->hasSpreadInit = false;
                     } else {
                         float dt = (g_win.lastFrames > 0 ? static_cast<float>(g_win.lastFrames) : 480.0f) / 48000.0f;
                         float alpha = 1.0f - std::exp(-dt / g_smoothTauSec);
@@ -833,6 +864,7 @@ HRESULT STDMETHODCALLTYPE Hook_Obj_SetPosition(ISpatialAudioObject* self, float 
                     float sc = g_minObjRadius / r;
                     outX *= sc; outY *= sc; outZ *= sc;
                 }
+                t->outX = outX; t->outY = outY; t->outZ = outZ;
             }
             if (g_win.detailedPosLogged < 25) {
                 g_win.detailedPosLogged++;
@@ -892,9 +924,11 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_Start(ISpatialAudioObjectRenderStream* sel
 
 HRESULT STDMETHODCALLTYPE Hook_Stream_Stop(ISpatialAudioObjectRenderStream* self)
 {
+    g_spatialStreamActive.store(false, std::memory_order_release);
     EnterCriticalSection(&g_statLock);
-    FlushTelemetryLocked("Stop");
+    TelemetryWindow snap = TakeTelemetrySnapshotLocked();
     LeaveCriticalSection(&g_statLock);
+    LogTelemetrySnapshot(snap, "Stop");
     auto orig = reinterpret_cast<Fn_Stream_Stop>(GetOrigVtableFn(self, 6));
     HRESULT hr = orig(self);
     LogLine("[ISpatialAudioObjectRenderStream::Stop] stream=%p hr=0x%08lX", self, static_cast<unsigned long>(hr));
@@ -903,10 +937,12 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_Stop(ISpatialAudioObjectRenderStream* self
 
 HRESULT STDMETHODCALLTYPE Hook_Stream_Reset(ISpatialAudioObjectRenderStream* self)
 {
+    g_spatialStreamActive.store(false, std::memory_order_release);
     EnterCriticalSection(&g_statLock);
-    FlushTelemetryLocked("Reset");
+    TelemetryWindow snap = TakeTelemetrySnapshotLocked();
     memset(g_objs, 0, sizeof(g_objs));
     LeaveCriticalSection(&g_statLock);
+    LogTelemetrySnapshot(snap, "Reset");
     auto orig = reinterpret_cast<Fn_Stream_Reset>(GetOrigVtableFn(self, 7));
     HRESULT hr = orig(self);
     LogLine("[ISpatialAudioObjectRenderStream::Reset] stream=%p hr=0x%08lX", self, static_cast<unsigned long>(hr));
@@ -990,25 +1026,31 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
     TrackedObj* dynObjs[64]{};
     int dynBufCount = 0;
 
-    // Pass 1: apply gain trims + soft limiter to dynamic objects & static bed channels
+    // Smooth gain targets across the quantum so live F10 slider drags never click or zipper.
+    float startBedG    = g_curBedGain,    targetBedG    = g_bedGainLin;
+    float startFcG     = g_curFcGain,     targetFcG     = g_fcGainLin;
+    float startDynG    = g_curDynGain,    targetDynG    = g_dynGainLin;
+    float startHeightG = g_curHeightGain, targetHeightG = g_heightGainLin;
+
+    // Pass 1: apply smoothed gain trims to dynamic objects & static bed channels
+    // (no independent per-channel tanh clipping; linked peak limiting runs cleanly in Pass 2b)
     for (int i = 0; i < kMaxTrackedObjs; ++i) {
         TrackedObj& t = g_objs[i];
         if (!t.ptr || !t.activeThisQuantum || !t.buf || t.bufBytes < sizeof(float)) continue;
         UINT32 count = t.bufBytes / sizeof(float);
         if (g_win.lastFrames > 0 && count > g_win.lastFrames) count = g_win.lastFrames;
+        float invN = count > 0 ? (1.0f / static_cast<float>(count)) : 0.0f;
 
         if(diag::enabled) t.pre.read("PRE",t.buf,count,i,t.type==AudioObjectType_Dynamic?12:BedChannelIndex(t.type),t.x,t.y,t.z,t.endingThisQuantum);
         if (t.type == AudioObjectType_Dynamic) {
             float targetElev = g_elevationLift ? t.elevGain : 1.0f;
             float startElev = t.curElevGain;
-            float invN = count > 0 ? (1.0f / static_cast<float>(count)) : 0.0f;
             float peak = 0.0f;
             for (UINT32 f = 0; f < count; ++f) {
-                float e = startElev + (targetElev - startElev) * (static_cast<float>(f + 1) * invN);
-                float v = t.buf[f] * (g_dynGainLin * e);
-                if (g_softLimiter && std::fabs(v) > 0.82f) {
-                    v = std::copysign(0.82f + 0.13f * std::tanh((std::fabs(v) - 0.82f) * 7.5f), v);
-                }
+                float frac = static_cast<float>(f + 1) * invN;
+                float e = startElev + (targetElev - startElev) * frac;
+                float dg = startDynG + (targetDynG - startDynG) * frac;
+                float v = t.buf[f] * (dg * e);
                 t.buf[f] = v;
                 float a = std::fabs(v);
                 if (a > peak) peak = a;
@@ -1024,29 +1066,28 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
                     dynBufCount++;
                 }
             }
-            if (peak > g_win.dynPeak) g_win.dynPeak = peak;
-            if (peak >= 1.0f) dynClippedThisQuantum = true;
         } else {
             int idx = BedChannelIndex(t.type);
             if (idx >= 0 && idx < kBedChanCount) {
                 bedBufs[idx] = t.buf;
                 bedCounts[idx] = count;
                 if (idx != 3) { // non-LFE
-                    float gain = g_bedGainLin;
-                    if (idx == 2) gain *= g_fcGainLin;
-                    else if (idx >= 8) gain *= g_heightGainLin;
+                    float g0 = startBedG, g1 = targetBedG;
+                    if (idx == 2) { g0 *= startFcG; g1 *= targetFcG; }
+                    else if (idx >= 8) { g0 *= startHeightG; g1 *= targetHeightG; }
                     for (UINT32 f = 0; f < count; ++f) {
-                        float v = t.buf[f] * gain;
-                        if (g_softLimiter && std::fabs(v) > 0.95f) {
-                            v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
-                        }
-                        t.buf[f] = v;
+                        float g = g0 + (g1 - g0) * (static_cast<float>(f + 1) * invN);
+                        t.buf[f] *= g;
                     }
                 }
             }
         }
         if (t.endingThisQuantum) t.ptr = nullptr;
     }
+    g_curBedGain    = targetBedG;
+    g_curFcGain     = targetFcG;
+    g_curDynGain    = targetDynG;
+    g_curHeightGain = targetHeightG;
 
     // Pass 1a: Correlated Spatial-Bed Front-to-Center steering + close front Dynamic Object anchoring.
     // Pulls correlated front-stage content (including companion dialogue when Center Pan Dialogue is OFF)
@@ -1076,22 +1117,19 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
                 float extracted = 0.5f * (l + r) * steer;
                 bedBufs[0][f] = l - extracted;
                 bedBufs[1][f] = r - extracted;
-                float c = bedBufs[2][f] + extracted * 1.25f;
-                if (g_softLimiter && std::fabs(c) > 0.95f)
-                    c = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(c) - 0.95f) * 20.0f), c);
-                bedBufs[2][f] = c;
+                bedBufs[2][f] += extracted * 1.25f;
             }
         }
         // Gently anchor close, ear-level front-of-camera dynamic objects (e.g. companions speaking in front) into FC
         for (int d = 0; d < dynBufCount; ++d) {
             TrackedObj* obj = dynObjs[d];
-            if (!obj || !obj->hasPos || obj->z >= 0.0f) continue;
-            float horiz = std::hypot(obj->x, obj->z);
-            float r = std::hypot(horiz, obj->y);
+            if (!obj || !obj->hasPos || obj->outZ >= 0.0f) continue;
+            float horiz = std::hypot(obj->outX, obj->outZ);
+            float r = std::hypot(horiz, obj->outY);
             if (horiz < 1e-4f || r >= 12.0f) continue;
-            float el = std::fabs(obj->y) / r;
+            float el = std::fabs(obj->outY) / r;
             if (el >= 0.35f) continue; // keep overhead/floor Atmos effects 100% discrete
-            float frontCos = -obj->z / horiz;
+            float frontCos = -obj->outZ / horiz;
             float frontWeight = std::clamp((frontCos - 0.75f) / 0.25f, 0.0f, 1.0f);
             if (frontWeight <= 0.0f) continue;
             float distWeight = std::clamp((12.0f - r) / 8.0f, 0.0f, 1.0f);
@@ -1102,10 +1140,7 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
             for (UINT32 f = 0; f < n; ++f) {
                 float s = db[f];
                 db[f] = s * dynKeep;
-                float c = bedBufs[2][f] + s * steerDyn;
-                if (g_softLimiter && std::fabs(c) > 0.95f)
-                    c = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(c) - 0.95f) * 20.0f), c);
-                bedBufs[2][f] = c;
+                bedBufs[2][f] += s * steerDyn;
             }
         }
     }
@@ -1132,11 +1167,7 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
             float loudTaper = 1.0f - smoothstep(0.035f, 0.14f, env);
             float targetLg = 1.0f + (g_fcLevelerMaxLin - 1.0f) * gate * loudTaper;
             lg += (targetLg < lg ? kGainAtk : kGainRel) * (targetLg - lg);
-            float v = base * lg;
-            if (g_softLimiter && std::fabs(v) > 0.95f) {
-                v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
-            }
-            bedBufs[2][f] = v;
+            bedBufs[2][f] = base * lg;
         }
         g_fcEnv = env;
         g_fcLevelerGain = lg;
@@ -1150,25 +1181,19 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
             UINT32 n = std::min({ bedCounts[2], bedCounts[0], bedCounts[1] });
             for (UINT32 f = 0; f < n; ++f) {
                 float c = bedBufs[2][f] * g_centerToLR;
-                float l = bedBufs[0][f] + c;
-                float r = bedBufs[1][f] + c;
-                if (g_softLimiter && std::fabs(l) > 0.95f)
-                    l = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(l) - 0.95f) * 20.0f), l);
-                if (g_softLimiter && std::fabs(r) > 0.95f)
-                    r = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(r) - 0.95f) * 20.0f), r);
-                bedBufs[0][f] = l;
-                bedBufs[1][f] = r;
+                bedBufs[0][f] += c;
+                bedBufs[1][f] += c;
             }
         }
         for (int d = 0; d < dynBufCount; ++d) {
             TrackedObj* obj = dynObjs[d];
-            if (!obj || !obj->hasPos || obj->z >= 0.0f) continue;
-            float horiz = std::hypot(obj->x, obj->z);
+            if (!obj || !obj->hasPos || obj->outZ >= 0.0f) continue;
+            float horiz = std::hypot(obj->outX, obj->outZ);
             if (horiz < 1e-4f) continue;
-            float frontCos = -obj->z / horiz; // 1.0 dead-center in front
+            float frontCos = -obj->outZ / horiz; // 1.0 dead-center in front
             float fcWeight = std::clamp((frontCos - 0.5f) / 0.5f, 0.0f, 1.0f);
             if (fcWeight <= 0.0f) continue;
-            float nx = obj->x / horiz; // -1 left, +1 right
+            float nx = obj->outX / horiz; // -1 left, +1 right
             float panL = std::clamp(0.5f - 0.5f * nx, 0.15f, 0.85f) * 2.0f;
             float panR = std::clamp(0.5f + 0.5f * nx, 0.15f, 0.85f) * 2.0f;
             float sendL = g_centerToLR * fcWeight * 0.70f * panL;
@@ -1177,14 +1202,8 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
             float* db = dynBufs[d];
             for (UINT32 f = 0; f < n; ++f) {
                 float s = db[f];
-                float l = bedBufs[0][f] + s * sendL;
-                float r = bedBufs[1][f] + s * sendR;
-                if (g_softLimiter && std::fabs(l) > 0.95f)
-                    l = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(l) - 0.95f) * 20.0f), l);
-                if (g_softLimiter && std::fabs(r) > 0.95f)
-                    r = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(r) - 0.95f) * 20.0f), r);
-                bedBufs[0][f] = l;
-                bedBufs[1][f] = r;
+                bedBufs[0][f] += s * sendL;
+                bedBufs[1][f] += s * sendR;
             }
         }
     }
@@ -1199,64 +1218,149 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
         for (UINT32 f = 0; f < n; ++f) {
             float bl = bedBufs[6][f];
             float br = bedBufs[7][f];
-            float sl = bedBufs[4][f] + bl * 0.65f;
-            float sr = bedBufs[5][f] + br * 0.65f;
-            bl *= 0.75f;
-            br *= 0.75f;
-            if (g_softLimiter && std::fabs(sl) > 0.95f)
-                sl = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(sl) - 0.95f) * 20.0f), sl);
-            if (g_softLimiter && std::fabs(sr) > 0.95f)
-                sr = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(sr) - 0.95f) * 20.0f), sr);
-            bedBufs[4][f] = sl;
-            bedBufs[5][f] = sr;
-            bedBufs[6][f] = bl;
-            bedBufs[7][f] = br;
+            bedBufs[4][f] += bl * 0.65f;
+            bedBufs[5][f] += br * 0.65f;
+            bedBufs[6][f] = bl * 0.75f;
+            bedBufs[7][f] = br * 0.75f;
         }
     }
 
-    // Pass 2: PCM-matched 80 Hz LPF bass extraction with smooth impact gate (silent in quiet wind, punchy on hits)
+    // Pass 2: PCM-matched 4th-order Linkwitz-Riley (24 dB/oct) 75 Hz LPF bass extraction with impact gate.
+    // Runs BEFORE ObjectSpreadBlend and compensates for bed/dynamic gains so subwoofer punch stays
+    // independent of SpatialBedGainDb/DynamicObjectGainDb and rejects male voice fundamentals (100-140 Hz).
     if (g_lfeExtract > 0.0f && bedBufs[3] && bedCounts[3] > 0) {
         UINT32 n = bedCounts[3];
-        constexpr float alpha = 0.01047198f; // ~80 Hz 1-pole @ 48 kHz (cascaded = 12 dB/oct)
+        // Butterworth 2nd-order LPF @ 75 Hz / 48 kHz (cascaded twice = LR4 24 dB/oct, -20 dB @ 120 Hz)
+        constexpr double b0 = 2.392971e-5, b1 = 4.785942e-5, b2 = 2.392971e-5;
+        constexpr double a1 = -1.98611621, a2 = 0.98621193;
         constexpr float kLfeAtk = 0.0040f;   // ~5 ms attack @ 48 kHz
         constexpr float kLfeRel = 0.00018f;  // ~115 ms release @ 48 kHz
-        float lp1 = g_lfeLp1, lp2 = g_lfeLp2, lfeEnv = g_lfeEnv;
+        float invBed = 1.0f / std::max(0.25f, targetBedG);
+        float invFc  = invBed / std::max(0.25f, targetFcG);
+        float invDyn = 1.0f / std::max(0.25f, targetDynG);
+        double z11 = g_lfeBq1z1, z12 = g_lfeBq1z2;
+        double z21 = g_lfeBq2z1, z22 = g_lfeBq2z2;
+        float lfeEnv = g_lfeEnv;
         for (UINT32 f = 0; f < n; ++f) {
             float s = 0.0f;
-            if (bedBufs[0] && f < bedCounts[0]) s += bedBufs[0][f] * 0.5f;
-            if (bedBufs[1] && f < bedCounts[1]) s += bedBufs[1][f] * 0.5f;
-            if (bedBufs[2] && f < bedCounts[2]) s += bedBufs[2][f] * 0.25f;
+            if (bedBufs[0] && f < bedCounts[0]) s += bedBufs[0][f] * (0.45f * invBed);
+            if (bedBufs[1] && f < bedCounts[1]) s += bedBufs[1][f] * (0.45f * invBed);
+            if (bedBufs[2] && f < bedCounts[2]) s += bedBufs[2][f] * (0.05f * invFc);
             for (int d = 0; d < dynBufCount; ++d) {
-                if (f < dynCounts[d]) s += dynBufs[d][f] * 0.20f;
+                if (f < dynCounts[d]) s += dynBufs[d][f] * (0.38f * invDyn);
             }
-            lp1 += alpha * (s - lp1);
-            lp2 += alpha * (lp1 - lp2);
-            float a = std::fabs(lp2);
+            double x = static_cast<double>(s);
+            double y1 = b0 * x + z11;
+            z11 = b1 * x - a1 * y1 + z12;
+            z12 = b2 * x - a2 * y1;
+            double y2 = b0 * y1 + z21;
+            z21 = b1 * y1 - a1 * y2 + z22;
+            z22 = b2 * y1 - a2 * y2;
+            float lp = static_cast<float>(y2);
+            float a = std::fabs(lp);
             lfeEnv += (a > lfeEnv ? kLfeAtk : kLfeRel) * (a - lfeEnv);
-            float gu = std::clamp((lfeEnv - 0.005f) / 0.013f, 0.0f, 1.0f);
+            float gu = std::clamp((lfeEnv - 0.0035f) / 0.0085f, 0.0f, 1.0f);
             float gate = gu * gu * (3.0f - 2.0f * gu);
-            float v = bedBufs[3][f] + lp2 * g_lfeExtract * gate;
-            if (g_softLimiter && std::fabs(v) > 0.95f) {
-                v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
-            }
-            bedBufs[3][f] = v;
+            bedBufs[3][f] += lp * g_lfeExtract * gate;
         }
-        g_lfeLp1 = lp1;
-        g_lfeLp2 = lp2;
+        g_lfeBq1z1 = z11; g_lfeBq1z2 = z12;
+        g_lfeBq2z1 = z21; g_lfeBq2z2 = z22;
         g_lfeEnv = lfeEnv;
     }
 
-    // Pass 2b: smooth master bus headroom guard (prevents 32-object sum from tripping Windows/Dolby limiter)
+    // Pass 2a: Power-preserving ObjectSpreadBlend (reconstructs PS5 Tempest / 7.1 PCM speaker spread
+    // on zero-spread Microsoft Spatial Sound dynamic objects). Scales each dynamic object by sqrt(1-b)
+    // and smoothly pans sqrt(b) across the nearest 2-3 static 7.1.4 bed channels (total power = 1.0).
+    if (g_objectSpreadBlend > 0.005f && dynBufCount > 0) {
+        static constexpr float kSpkDir[kBedChanCount][3] = {
+            { -0.5000f,  0.0000f, -0.8660f }, // 0: FL
+            {  0.5000f,  0.0000f, -0.8660f }, // 1: FR
+            {  0.0000f,  0.0000f, -1.0000f }, // 2: FC
+            {  0.0000f,  0.0000f,  0.0000f }, // 3: LFE (excluded)
+            { -1.0000f,  0.0000f,  0.0000f }, // 4: SL
+            {  1.0000f,  0.0000f,  0.0000f }, // 5: SR
+            { -0.7071f,  0.0000f,  0.7071f }, // 6: BL
+            {  0.7071f,  0.0000f,  0.7071f }, // 7: BR
+            { -0.5000f,  0.7071f, -0.5000f }, // 8: TFL
+            {  0.5000f,  0.7071f, -0.5000f }, // 9: TFR
+            { -0.5000f,  0.7071f,  0.5000f }, // 10: TBL
+            {  0.5000f,  0.7071f,  0.5000f }, // 11: TBR
+        };
+        float blend = std::clamp(g_objectSpreadBlend, 0.0f, 0.60f);
+        float dynKeep = std::sqrt(1.0f - blend);
+        float bedSend = std::sqrt(blend);
+        for (int d = 0; d < dynBufCount; ++d) {
+            TrackedObj* obj = dynObjs[d];
+            if (!obj || !obj->hasPos) continue;
+            float ox = obj->outX, oy = obj->outY, oz = obj->outZ;
+            float r = std::sqrt(ox * ox + oy * oy + oz * oz);
+            if (r < 1e-4f) continue;
+            float nx = ox / r, ny = oy / r, nz = oz / r;
+            float topGate = std::clamp(ny * 2.2f, 0.0f, 1.0f);
+            float w[kBedChanCount]{};
+            float power = 0.0f;
+            for (int c = 0; c < kBedChanCount; ++c) {
+                if (c == 3 || !bedBufs[c] || bedCounts[c] == 0) continue;
+                float dp = nx * kSpkDir[c][0] + ny * kSpkDir[c][1] + nz * kSpkDir[c][2];
+                if (dp <= 0.0f) continue;
+                if (c >= 8) dp *= topGate;
+                float g = dp * dp;
+                w[c] = g;
+                power += g * g;
+            }
+            if (power <= 1e-10f) continue;
+            float norm = bedSend / std::sqrt(power);
+            UINT32 n = dynCounts[d];
+            float invN = n > 0 ? (1.0f / static_cast<float>(n)) : 0.0f;
+            float* db = dynBufs[d];
+            for (int c = 0; c < kBedChanCount; ++c) {
+                float target = w[c] * norm;
+                float start = obj->hasSpreadInit ? obj->spreadGain[c] : target;
+                obj->spreadGain[c] = target;
+                if (start < 1e-5f && target < 1e-5f) continue;
+                if (!bedBufs[c]) continue;
+                UINT32 m = std::min(n, bedCounts[c]);
+                float* bb = bedBufs[c];
+                for (UINT32 f = 0; f < m; ++f) {
+                    float g = start + (target - start) * (static_cast<float>(f + 1) * invN);
+                    bb[f] += db[f] * g;
+                }
+            }
+            obj->hasSpreadInit = true;
+            for (UINT32 f = 0; f < n; ++f) db[f] *= dynKeep;
+        }
+    }
+
+    // Pass 2b: Linked multi-channel headroom limiter (GearsSpatial-aligned).
+    // Applies one single linked gain across all 12 bed channels + all active dynamic objects so
+    // instantaneous stereo/3D imaging never shifts and zero harmonic distortion is introduced.
     if (g_softLimiter) {
         UINT32 maxFrames = g_win.lastFrames > 0 ? g_win.lastFrames : 480;
         if (maxFrames > 2048) maxFrames = 2048;
         float busGain = g_busGain;
         float sumPeakMax = 0.0f;
         float minGainThisQ = busGain;
-        constexpr float kCeiling = 0.88f;
-        constexpr float kAtk = 0.025f;   // ~0.8 ms smooth attack @ 48 kHz (stops static/clipping cleanly)
-        constexpr float kRel = 0.00025f; // ~83 ms smooth release @ 48 kHz
+        constexpr float kBusCeiling = 0.90f;
+        constexpr float kChCeiling  = 0.96f;
+        constexpr float kAtk = 0.045f;   // ~0.46 ms fast attack @ 48 kHz
+        constexpr float kRel = 0.00024f; // ~86 ms smooth release @ 48 kHz
         for (UINT32 f = 0; f < maxFrames; ++f) {
+            float chMax = 0.0f;
+            for (int idx = 0; idx < kBedChanCount; ++idx) {
+                if (bedBufs[idx] && f < bedCounts[idx]) {
+                    float a = std::fabs(bedBufs[idx][f]);
+                    if (a > chMax) chMax = a;
+                }
+            }
+            float dynSum = 0.0f;
+            for (int d = 0; d < dynBufCount; ++d) {
+                if (f < dynCounts[d]) {
+                    float s = dynBufs[d][f];
+                    float a = std::fabs(s);
+                    if (a > chMax) chMax = a;
+                    dynSum += s * 0.5f;
+                }
+            }
             float sumL = 0.0f, sumR = 0.0f, sumC = 0.0f;
             if (bedBufs[0] && f < bedCounts[0]) sumL += bedBufs[0][f];
             if (bedBufs[1] && f < bedCounts[1]) sumR += bedBufs[1][f];
@@ -1269,15 +1373,18 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
             if (bedBufs[9] && f < bedCounts[9]) sumR += bedBufs[9][f] * 0.5f;
             if (bedBufs[10] && f < bedCounts[10]) sumL += bedBufs[10][f] * 0.5f;
             if (bedBufs[11] && f < bedCounts[11]) sumR += bedBufs[11][f] * 0.5f;
-            float dynSum = 0.0f;
-            for (int d = 0; d < dynBufCount; ++d) {
-                if (f < dynCounts[d]) dynSum += dynBufs[d][f] * 0.5f;
-            }
             float est = std::max({ std::fabs(sumL + dynSum), std::fabs(sumR + dynSum), std::fabs(sumC + dynSum * 0.5f) });
             if (est > sumPeakMax) sumPeakMax = est;
-            float desired = (est > kCeiling) ? (kCeiling / est) : 1.0f;
-            if (desired < busGain) busGain += kAtk * (desired - busGain);
-            else                   busGain += kRel * (desired - busGain);
+            float desiredBus = (est > kBusCeiling) ? (kBusCeiling / est) : 1.0f;
+            float desiredCh  = (chMax > kChCeiling) ? (kChCeiling / chMax) : 1.0f;
+            float desired = std::min(desiredBus, desiredCh);
+            if (chMax * busGain > 0.99f) {
+                busGain = 0.99f / chMax; // instant peak guard: guarantees < 1.0
+            } else if (desired < busGain) {
+                busGain += kAtk * (desired - busGain);
+            } else {
+                busGain += kRel * (desired - busGain);
+            }
             if (busGain < minGainThisQ) minGainThisQ = busGain;
             if (busGain < 0.9999f) {
                 for (int idx = 0; idx < kBedChanCount; ++idx) {
@@ -1293,7 +1400,7 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
         if (minGainThisQ < g_win.minBusGain) g_win.minBusGain = minGainThisQ;
     }
 
-    // Pass 3: measure final post-processed bed peaks & RMS
+    // Pass 3: measure final post-processed bed & dynamic peaks + RMS
     for (int idx = 0; idx < kBedChanCount; ++idx) {
         if (!bedBufs[idx] || bedCounts[idx] == 0) continue;
         float peak = 0.0f;
@@ -1312,11 +1419,16 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
     }
     for (int d = 0; d < dynBufCount; ++d) {
         if (!dynBufs[d] || dynCounts[d] == 0) continue;
+        float peak = 0.0f;
         double sq = 0.0;
         for (UINT32 f = 0; f < dynCounts[d]; ++f) {
-            double s = static_cast<double>(dynBufs[d][f]);
-            sq += s * s;
+            float s = dynBufs[d][f];
+            float a = std::fabs(s);
+            if (a > peak) peak = a;
+            sq += static_cast<double>(s) * static_cast<double>(s);
         }
+        if (peak > g_win.dynPeak) g_win.dynPeak = peak;
+        if (peak >= 1.0f) dynClippedThisQuantum = true;
         g_win.dynSqSum += sq;
         if (dynCounts[d] > 0 && d == 0) g_win.dynSamples += dynCounts[d];
     }
@@ -1334,15 +1446,20 @@ HRESULT STDMETHODCALLTYPE Hook_Stream_End(ISpatialAudioObjectRenderStream* self)
     }
     if (dynClippedThisQuantum) g_win.dynClipQuanta++;
 
+    bool doFlush = false;
+    TelemetryWindow snap{};
     ULONGLONG now = GetTickCount64();
     if (g_win.lastFlushMs == 0) g_win.lastFlushMs = now;
     if (now - g_win.lastFlushMs >= 2000ULL) {
-        FlushTelemetryLocked("2s");
+        snap = TakeTelemetrySnapshotLocked();
+        doFlush = true;
     }
     LeaveCriticalSection(&g_statLock);
 
     auto orig = reinterpret_cast<Fn_Stream_End>(GetOrigVtableFn(self, 9));
-    return orig(self);
+    HRESULT hr = orig(self);
+    if (doFlush) LogTelemetrySnapshot(snap, "2s");
+    return hr;
 }
 
 void HookSpatialStream(ISpatialAudioObjectRenderStream* stream)
@@ -1407,8 +1524,6 @@ HRESULT STDMETHODCALLTYPE Hook_SAC_IsFmtSupp(ISpatialAudioClient* self, const WA
     return hr;
 }
 
-bool g_spatialStreamActive = false;
-
 HRESULT STDMETHODCALLTYPE Hook_SAC_Activate(ISpatialAudioClient* self, const PROPVARIANT* params, REFIID riid, void** stream)
 {
     if (params && params->vt == VT_BLOB && params->blob.pBlobData &&
@@ -1447,8 +1562,9 @@ HRESULT STDMETHODCALLTYPE Hook_SAC_Activate(ISpatialAudioClient* self, const PRO
             OutputModeName(g_outputMode), detectedHeadphones ? "Headphones" : "HomeTheater",
             winMaxDyn, static_cast<unsigned>(winStaticMask),
             useHeadphones ? "Headphones (Dolby Atmos for Headphones)" : "HomeTheater");
-    LogLine("  [ActiveProfile] ElevationLift=%d SmoothTurns=%d(%.0fms) SoftLimiter=%d Bed=%+.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%+.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
-            g_elevationLift ? 1 : 0, g_smoothTurns ? 1 : 0, g_smoothTauSec * 1000.0f, g_softLimiter ? 1 : 0,
+    LogLine("  [ActiveProfile] ElevationLift=%d CloseFrontFocus=%d PcmSurround=%d SpreadBlend=%.2f SmoothTurns=%d(%.0fms) SoftLimiter=%d Bed=%+.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%+.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
+            g_elevationLift ? 1 : 0, g_closeFrontFocus ? 1 : 0, g_pcmSurroundBalance ? 1 : 0, g_objectSpreadBlend,
+            g_smoothTurns ? 1 : 0, g_smoothTauSec * 1000.0f, g_softLimiter ? 1 : 0,
             g_bedGainDb, g_fcGainDb, g_fcLevelerDb, g_dynGainDb, g_heightGainDb, g_wasapiGainDb, g_lfeExtract, g_centerToLR, g_frontToCenter, g_minObjRadius);
     if (params && params->vt == VT_BLOB && params->blob.pBlobData &&
         params->blob.cbSize >= sizeof(SpatialAudioObjectRenderStreamActivationParams)) {
@@ -1468,7 +1584,10 @@ HRESULT STDMETHODCALLTYPE Hook_SAC_Activate(ISpatialAudioClient* self, const PRO
     LogLine("[ISpatialAudioClient::ActivateSpatialAudioStream] RESULT hr=0x%08lX stream=%p",
             static_cast<unsigned long>(hr), (stream ? *stream : nullptr));
     if (SUCCEEDED(hr) && stream && *stream && IsEqualIID(riid, __uuidof(ISpatialAudioObjectRenderStream))) {
-        g_spatialStreamActive = true;
+        EnterCriticalSection(&g_statLock);
+        memset(g_objs, 0, sizeof(g_objs));
+        LeaveCriticalSection(&g_statLock);
+        g_spatialStreamActive.store(true, std::memory_order_release);
         HookSpatialStream(reinterpret_cast<ISpatialAudioObjectRenderStream*>(*stream));
     }
     return hr;
@@ -1534,19 +1653,26 @@ HRESULT STDMETHODCALLTYPE Hook_RC_GetBuf(IAudioRenderClient* self, UINT32 numFra
     auto orig = reinterpret_cast<Fn_RC_GetBuf>(GetOrigVtableFn(self, 3));
     HRESULT hr = orig(self, numFrames, data);
     if (SUCCEEDED(hr) && data && *data) {
-        EnterCriticalSection(&g_statLock);
+        EnterCriticalSection(&g_wasapiLock);
         if (WasapiTrack* w = FindWasapiByRender(self)) {
             w->curBuf = *data;
             w->curFrames = numFrames;
         }
-        LeaveCriticalSection(&g_statLock);
+        LeaveCriticalSection(&g_wasapiLock);
     }
     return hr;
 }
 
 HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFrames, DWORD flags)
 {
-    EnterCriticalSection(&g_statLock);
+    bool doLog = false;
+    IAudioClient* logClient = nullptr;
+    UINT32 logCh = 0;
+    UINT64 logBufs = 0, logSamples = 0;
+    float logPeak[8]{};
+    double logSqSum[8]{};
+
+    EnterCriticalSection(&g_wasapiLock);
     if (WasapiTrack* w = FindWasapiByRender(self)) {
         w->buffers++;
         if (w->curBuf && numFrames > 0 && w->isFloat && w->channels > 0 && !(flags & AUDCLNT_BUFFERFLAGS_SILENT)) {
@@ -1555,15 +1681,20 @@ HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFra
             if(diag::enabled && w->rate==48000 && numFrames<=w->curFrames)
                 for(unsigned c=0;c<std::min<UINT32>(2,ch);c++)
                     w->meter[c].read("WASAPI",f+c,numFrames,int(w-g_wasapi),c,0,0,0,false,w->channels);
-            bool applyTrim = g_spatialStreamActive && std::fabs(g_wasapiGainDb) > 0.01f;
+            bool spatialOn = g_spatialStreamActive.load(std::memory_order_acquire);
+            float targetW = spatialOn ? g_wasapiGainLin : 1.0f;
+            float startW  = g_curWasapiGain;
+            bool applyTrim = spatialOn && (std::fabs(startW - 1.0f) > 1e-4f || std::fabs(targetW - 1.0f) > 1e-4f);
+            float invN = 1.0f / static_cast<float>(numFrames);
             w->samples += numFrames;
             for (UINT32 i = 0; i < numFrames; ++i) {
                 float* frame = f + static_cast<size_t>(i) * w->channels;
+                float g = startW + (targetW - startW) * (static_cast<float>(i + 1) * invN);
                 for (UINT32 c = 0; c < ch; ++c) {
-                    float v = applyTrim ? (frame[c] * g_wasapiGainLin) : frame[c];
+                    float v = applyTrim ? (frame[c] * g) : frame[c];
                     if (applyTrim) {
-                        if (g_softLimiter && std::fabs(v) > 0.95f)
-                            v = std::copysign(0.95f + 0.05f * std::tanh((std::fabs(v) - 0.95f) * 20.0f), v);
+                        if (g_softLimiter && std::fabs(v) > 0.96f)
+                            v = std::copysign(0.96f + 0.04f * std::tanh((std::fabs(v) - 0.96f) * 25.0f), v);
                         frame[c] = v;
                     }
                     float a = std::fabs(v);
@@ -1571,6 +1702,7 @@ HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFra
                     w->sqSum[c] += static_cast<double>(v) * static_cast<double>(v);
                 }
             }
+            g_curWasapiGain = targetW;
         }
         w->curBuf = nullptr;
         ULONGLONG now = GetTickCount64();
@@ -1579,20 +1711,13 @@ HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFra
             float maxAll = 0.0f;
             for (int c = 0; c < 8; ++c) if (w->peak[c] > maxAll) maxAll = w->peak[c];
             if (maxAll > 1e-5f || w->buffers > 0) {
-                LogLine("[WasapiStats:2s] client=%p ch=%u bufs=%llu Peaks: FL=%.3f FR=%.3f FC=%.3f LFE=%.3f BL=%.3f BR=%.3f SL=%.3f SR=%.3f",
-                        w->client, w->channels, static_cast<unsigned long long>(w->buffers),
-                        w->peak[0], w->peak[1], w->peak[2], w->peak[3],
-                        w->peak[4], w->peak[5], w->peak[6], w->peak[7]);
-                if (w->samples > 0 && maxAll > 1e-5f) {
-                    float wrms[8]{};
-                    for (int c = 0; c < 8; ++c)
-                        wrms[c] = static_cast<float>(std::sqrt(w->sqSum[c] / static_cast<double>(w->samples)));
-                    float wLR = 0.5f * (wrms[0] + wrms[1]);
-                    float wSur = 0.25f * (wrms[4] + wrms[5] + wrms[6] + wrms[7]);
-                    LogLine("  WasapiRMS(dB): LR=%.1f FC=%.1f LFE=%.1f Sur=%.1f (BL=%.1f BR=%.1f SL=%.1f SR=%.1f)",
-                            ToDb(wLR), ToDb(wrms[2]), ToDb(wrms[3]), ToDb(wSur),
-                            ToDb(wrms[4]), ToDb(wrms[5]), ToDb(wrms[6]), ToDb(wrms[7]));
-                }
+                doLog = true;
+                logClient = w->client;
+                logCh = w->channels;
+                logBufs = w->buffers;
+                logSamples = w->samples;
+                memcpy(logPeak, w->peak, sizeof(logPeak));
+                memcpy(logSqSum, w->sqSum, sizeof(logSqSum));
             }
             w->buffers = 0;
             w->samples = 0;
@@ -1601,9 +1726,28 @@ HRESULT STDMETHODCALLTYPE Hook_RC_RelBuf(IAudioRenderClient* self, UINT32 numFra
             w->lastFlushMs = now;
         }
     }
-    LeaveCriticalSection(&g_statLock);
+    LeaveCriticalSection(&g_wasapiLock);
     auto orig = reinterpret_cast<Fn_RC_RelBuf>(GetOrigVtableFn(self, 4));
-    return orig(self, numFrames, flags);
+    HRESULT hr = orig(self, numFrames, flags);
+    if (doLog) {
+        LogLine("[WasapiStats:2s] client=%p ch=%u bufs=%llu Peaks: FL=%.3f FR=%.3f FC=%.3f LFE=%.3f BL=%.3f BR=%.3f SL=%.3f SR=%.3f",
+                logClient, logCh, static_cast<unsigned long long>(logBufs),
+                logPeak[0], logPeak[1], logPeak[2], logPeak[3],
+                logPeak[4], logPeak[5], logPeak[6], logPeak[7]);
+        float maxAll = 0.0f;
+        for (int c = 0; c < 8; ++c) if (logPeak[c] > maxAll) maxAll = logPeak[c];
+        if (logSamples > 0 && maxAll > 1e-5f) {
+            float wrms[8]{};
+            for (int c = 0; c < 8; ++c)
+                wrms[c] = static_cast<float>(std::sqrt(logSqSum[c] / static_cast<double>(logSamples)));
+            float wLR = 0.5f * (wrms[0] + wrms[1]);
+            float wSur = 0.25f * (wrms[4] + wrms[5] + wrms[6] + wrms[7]);
+            LogLine("  WasapiRMS(dB): LR=%.1f FC=%.1f LFE=%.1f Sur=%.1f (BL=%.1f BR=%.1f SL=%.1f SR=%.1f)",
+                    ToDb(wLR), ToDb(wrms[2]), ToDb(wrms[3]), ToDb(wSur),
+                    ToDb(wrms[4]), ToDb(wrms[5]), ToDb(wrms[6]), ToDb(wrms[7]));
+        }
+    }
+    return hr;
 }
 
 void HookAudioRenderClient(IAudioRenderClient* rc)
@@ -1638,13 +1782,13 @@ HRESULT STDMETHODCALLTYPE Hook_AC_Init(IAudioClient* self, AUDCLNT_SHAREMODE mod
             const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(fmt);
             isFloat = IsEqualGUID(ext->SubFormat, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT) != 0;
         }
-        EnterCriticalSection(&g_statLock);
+        EnterCriticalSection(&g_wasapiLock);
         if (WasapiTrack* w = FindWasapiByClient(self, true)) {
             w->channels = fmt->nChannels;
             w->rate = fmt->nSamplesPerSec;
             w->isFloat = isFloat && fmt->wBitsPerSample == 32;
         }
-        LeaveCriticalSection(&g_statLock);
+        LeaveCriticalSection(&g_wasapiLock);
     }
     return hr;
 }
@@ -1696,11 +1840,11 @@ HRESULT STDMETHODCALLTYPE Hook_AC_GetSvc(IAudioClient* self, REFIID riid, void**
     HRESULT hr = orig(self, riid, ppv);
     if (SUCCEEDED(hr) && ppv && *ppv && IsEqualIID(riid, __uuidof(IAudioRenderClient))) {
         auto* rc = reinterpret_cast<IAudioRenderClient*>(*ppv);
-        EnterCriticalSection(&g_statLock);
+        EnterCriticalSection(&g_wasapiLock);
         if (WasapiTrack* w = FindWasapiByClient(self, true)) {
             w->render = rc;
         }
-        LeaveCriticalSection(&g_statLock);
+        LeaveCriticalSection(&g_wasapiLock);
         HookAudioRenderClient(rc);
         LogLine("[IAudioClient::GetService] client=%p IAudioRenderClient=%p", self, rc);
     }
@@ -2127,6 +2271,7 @@ void AudioLogger_Init(HMODULE selfModule)
     InitializeCriticalSection(&g_logLock);
     InitializeCriticalSection(&g_hookLock);
     InitializeCriticalSection(&g_statLock);
+    InitializeCriticalSection(&g_wasapiLock);
     QueryPerformanceFrequency(&g_qpcFreq);
     g_startTick = GetTickCount64();
     LogInitPath(selfModule);
@@ -2134,11 +2279,12 @@ void AudioLogger_Init(HMODULE selfModule)
 
     char exeUtf8[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, exeName, -1, exeUtf8, sizeof(exeUtf8), nullptr, nullptr);
-    LogLine("=== GoWR Audio Fix & Logger v2.14 attached to %s ===", exeUtf8);
-    LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s CameraPanningListener=%d KratosObstructionListener=%d FixHomeTheaterDyn=%d ElevationLift=%d SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
+    LogLine("=== GoWR Audio Fix & Logger v2.15 attached to %s ===", exeUtf8);
+    LogLine("[Config] OutputMode=%s Active=%s DialogueBusMode=%s CameraPanningListener=%d KratosObstructionListener=%d FixHomeTheaterDyn=%d ElevationLift=%d CloseFrontFocus=%d PcmSurround=%d SpreadBlend=%.2f SmoothTurns=%d SoftLimiter=%d Bed=%.1fdB FC=%+.1fdB(Lvl=+%.1fdB) Dyn=%.1fdB Height=%+.1fdB WasapiStereo=%+.1fdB LfeExtract=%.2f CenterToLR=%.2f FrontToCenter=%.2f MinRadius=%.2f",
             OutputModeName(g_outputMode), g_activeHeadphones ? "Headphones" : "HomeTheater",
             DialogueBusModeName(g_dialogueBusMode), g_cameraPanningListener ? 1 : 0, g_kratosObstructionListener ? 1 : 0,
-            g_fixHomeTheaterDyn ? 1 : 0, g_elevationLift ? 1 : 0, g_smoothTurns ? 1 : 0, g_softLimiter ? 1 : 0,
+            g_fixHomeTheaterDyn ? 1 : 0, g_elevationLift ? 1 : 0, g_closeFrontFocus ? 1 : 0,
+            g_pcmSurroundBalance ? 1 : 0, g_objectSpreadBlend, g_smoothTurns ? 1 : 0, g_softLimiter ? 1 : 0,
             g_bedGainDb, g_fcGainDb, g_fcLevelerDb, g_dynGainDb, g_heightGainDb, g_wasapiGainDb, g_lfeExtract, g_centerToLR, g_frontToCenter, g_minObjRadius);
 
     HMODULE mainMod = GetModuleHandleW(nullptr);
@@ -2169,15 +2315,18 @@ void AudioLogger_Shutdown()
     if (!g_initialized) return;
     overlay::Stop();
     EnterCriticalSection(&g_statLock);
-    FlushTelemetryLocked("Shutdown");
+    TelemetryWindow snap = TakeTelemetrySnapshotLocked();
     LeaveCriticalSection(&g_statLock);
+    LogTelemetrySnapshot(snap, "Shutdown");
     LogLine("=== GoWR Audio Logger detached ===");
     EnterCriticalSection(&g_logLock);
     if (g_logFile != INVALID_HANDLE_VALUE) {
+        FlushFileBuffers(g_logFile);
         CloseHandle(g_logFile);
         g_logFile = INVALID_HANDLE_VALUE;
     }
     LeaveCriticalSection(&g_logLock);
+    DeleteCriticalSection(&g_wasapiLock);
     DeleteCriticalSection(&g_statLock);
     DeleteCriticalSection(&g_hookLock);
     DeleteCriticalSection(&g_logLock);

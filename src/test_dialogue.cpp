@@ -99,7 +99,7 @@ int main(int argc,char** argv){
         if(bnk->role){
             U shift=curveBytes(*bnk);
             assert(readWord(copy+shift+bnk->maskOffset)==attenuationFor(*bnk));
-            float blend; memcpy(&blend,copy+shift+bnk->blend,4);assert(blend==60.f);
+            float blend; memcpy(&blend,copy+shift+bnk->blend,4);assert(blend==80.f);
         }else assert(copy[cloneBytes+(bnk->boy?dryExtra+51:0)+bnk->maskOffset]==0 && copy[cloneBytes+(bnk->boy?dryExtra+51:0)+bnk->maskOffset+40]==10);
         assert(readWord(copy+36)==size-40+curveBytes(*bnk));
         assert(readWord(copy+49)==attenuationFor(*bnk));

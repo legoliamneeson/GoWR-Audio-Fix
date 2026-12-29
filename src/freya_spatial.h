@@ -277,51 +277,67 @@ bool patchGenericAtten626(BYTE* dst,const BYTE* src,U size,U hircOff,U attenOff,
 struct BankView {const BYTE* original; U id; BYTE* copy; U outSize;};
 BankView views[2048]{};
 SRWLOCK viewLock=SRWLOCK_INIT;
-const BYTE* translate(const BYTE* p,U id,U size=0,const SpatialBank* b=nullptr,U* outSize=nullptr){
+const BYTE* translate(const BYTE* p,U id,U size=0,const SpatialBank* b=nullptr,U* outSize=nullptr,bool release=false){
     if(!p) return p;
     AcquireSRWLockExclusive(&viewLock);
     const BYTE* out=p;
-    for(auto& v:views){
+    int freeIdx=-1;
+    for(int i=0;i<int(_countof(views));i++){
+        auto& v=views[i];
         if(v.original==p && v.id==id){
             if(!b || (size==b->size && fingerprint(p,size)==b->checksum)){
                 out=v.copy;
                 if(outSize) *outSize=v.outSize;
+                if(release){
+                    v={};
+                }
             }
-            break;
+            ReleaseSRWLockExclusive(&viewLock);
+            return out;
         }
-        if(!v.original){
-            if(b){
-                if(size!=b->size) break;
+        if(!v.original && freeIdx<0) freeIdx=i;
+    }
+    if(!release && freeIdx>=0){
+        auto& v=views[freeIdx];
+        if(b){
+            if(size==b->size){
                 U extra=curveBytes(*b);
                 BYTE* copy=(BYTE*)VirtualAlloc(nullptr,size+extra,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
-                if(!copy) break;
-                memcpy(copy,p,size);
-                if(adjustBank(copy,size,*b,size+extra)){
-                    v={p,id,copy,size+extra};out=copy;
-                    if(outSize) *outSize=size+extra;
-                }else VirtualFree(copy,0,MEM_RELEASE);
-            }else if(size>=64){
-                U hircOff=0, attenOff=0;
-                U extra=genericExtraBytes();
-                if(extra>0 && findGenericAtten626(p,size,&hircOff,&attenOff)){
-                    BYTE* copy=(BYTE*)VirtualAlloc(nullptr,size+extra,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
-                    if(!copy) break;
+                if(copy){
+                    memcpy(copy,p,size);
+                    if(adjustBank(copy,size,*b,size+extra)){
+                        v={p,id,copy,size+extra};out=copy;
+                        if(outSize) *outSize=size+extra;
+                    }else VirtualFree(copy,0,MEM_RELEASE);
+                }
+            }
+        }else if(size>=64){
+            U hircOff=0, attenOff=0;
+            U extra=genericExtraBytes();
+            if(extra>0 && findGenericAtten626(p,size,&hircOff,&attenOff)){
+                BYTE* copy=(BYTE*)VirtualAlloc(nullptr,size+extra,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+                if(copy){
                     if(patchGenericAtten626(copy,p,size,hircOff,attenOff,extra)){
                         v={p,id,copy,size+extra};out=copy;
                         if(outSize) *outSize=size+extra;
                     }else VirtualFree(copy,0,MEM_RELEASE);
                 }
             }
-            break;
         }
     }
     ReleaseSRWLockExclusive(&viewLock);
     return out;
 }
 U unloadVoiceBank(U id,const BYTE* p,void* cb,void* cookie){
-    const BYTE* view=translate(p,id);
+    // Only release and free immediately on synchronous unloads (cb == nullptr) so async
+    // callbacks never observe freed memory; sync unload returns after Wwise is done with the view.
+    bool syncUnload=(cb==nullptr);
+    const BYTE* view=translate(p,id,0,nullptr,nullptr,syncUnload);
     U status=bankUnload(id,view,cb,cookie);
-    if(view!=p) push({"GAIN_UNLOAD",0,id,float(status)});
+    if(view!=p){
+        if(syncUnload && status==1) VirtualFree(const_cast<BYTE*>(view),0,MEM_RELEASE);
+        push({"GAIN_UNLOAD",0,id,float(status)});
+    }
     return status;
 }
 U loadVoiceBank(const BYTE* data,U size,void* callback,void* cookie,U* result){

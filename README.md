@@ -37,9 +37,15 @@ Runtime `version.dll` proxy for **God of War Ragnarök (PC)** that fixes Dolby A
    - Clamps raw world coordinates (`r ≤ 20 m`, `el ≥ -0.25` on Home Theater) passed to `ISpatialAudioObject::SetPosition` to eliminate `179°` below-floor azimuth snaps into rear speakers.
    - Universally patches Wwise's shared NPC dialogue `Attenuation 626536804` across **every** loaded dialogue bank in the entire game (all NPCs, story scenes, side quests, all languages) while keeping `0 m` neutral for Mimir.
 
+10. **v2.15 Full DSP & Engine Audit Upgrades (`ObjectSpreadBlend`, 3rd-Person Elevation Lift, 24 dB/oct Linkwitz-Riley LFE, Linked Limiter):**
+    - **`ObjectSpreadBlend=0.25`** (live slider in `F10`): Power-preservingly reconstructs PS5 Tempest / 7.1 PCM speaker spread on zero-spread Microsoft Spatial Sound dynamic objects ($\sqrt{1-b}$ discrete + $\sqrt{b}$ smoothly panned across the nearest 2–3 static 7.1.4 bed channels).
+    - **3rd-Person `ElevationLift` & Extended `CloseFrontFocus` (`r < 3.8 m`):** Only lifts true overhead cues above `13°` (`el > 0.22`) with a smooth S-curve so *GoWR*'s downward-pitched camera stops lifting ground-level combat (like Flame Wave) into the ceiling, and monotonically narrows close front-stage swings.
+    - **24 dB/oct Linkwitz-Riley 75 Hz Pre-Boost `LfeBassExtract`:** Double-precision 4th-order LPF (`-20 dB` at 120 Hz, eliminating male vocal boom in the sub), gain-compensated across bed/dynamic sliders with stronger dynamic-object impact punch and silent quiet-wind gating.
+    - **Linked Multi-Channel Headroom Limiter & Real-Time Audio Thread Hygiene:** Replaces per-channel `tanh` clipping with a linked multi-channel peak limiter + per-sample smoothed slider gains, splits WASAPI/Spatial locks, removes per-line `FlushFileBuffers` disk stalls from audio threads, and frees synchronously unloaded voice bank views.
+
 ## Installation
 
-1. Download **`GoWRAudioFix-v2.14.zip`** from the [Releases](../../releases) page.
+1. Download **`GoWRAudioFix-v2.15.zip`** from the [Releases](../../releases) page.
 2. Extract `version.dll` and `GoWRAudioFix.ini` into your God of War Ragnarök folder (next to `GoWR.exe`), e.g.:
    `...\steamapps\common\God of War Ragnarok\`
 3. Enable **Dolby Atmos for Home Theater** or **Dolby Atmos for Headphones** in Windows Sound settings.
